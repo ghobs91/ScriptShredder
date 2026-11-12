@@ -26,22 +26,15 @@ xcrun safari-web-extension-packager .output/safari-mv3 \
   --no-prompt \
   --force
 
-PROJECT_FILE=".output/safari-ios/ScriptShredder/ScriptShredder.xcodeproj/project.pbxproj"
+PROJECT_FILE=".output/safari-ios/ScriptShredder/ScriptShredder.xcodeproj"
 
-# The packager targets the current SDK (for example iOS 27.0). Lower the app
-# and extension targets so the build also installs on iOS 26 devices.
-perl -0pi -e "s/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;/IPHONEOS_DEPLOYMENT_TARGET = ${DEPLOYMENT_TARGET};/g" "$PROJECT_FILE"
-
-# The packager may normalize the requested identifier (for example, by using
-# the app name as the final component). Force the exact requested app ID and a
-# child extension ID, which Xcode requires for embedded binaries.
-perl -0pi -e "s/(INFOPLIST_FILE = ScriptShredder\/Info\.plist;.*?PRODUCT_BUNDLE_IDENTIFIER = )[^;]+;/\${1}${APP_BUNDLE_ID};/sg" "$PROJECT_FILE"
-perl -0pi -e "s/(INFOPLIST_FILE = \"ScriptShredder Extension\/Info\.plist\";.*?PRODUCT_BUNDLE_IDENTIFIER = )[^;]+;/\${1}${APP_BUNDLE_ID}.Extension;/sg" "$PROJECT_FILE"
-
-if [ -n "$TEAM_ID" ]; then
-  perl -0pi -e 's/\n\s*DEVELOPMENT_TEAM = [^;]+;//g' "$PROJECT_FILE"
-  perl -0pi -e "s/(CODE_SIGN_STYLE = Automatic;)/\$1\n\t\t\t\tDEVELOPMENT_TEAM = ${TEAM_ID};/g" "$PROJECT_FILE"
-fi
+# Xcode 26+ packagers emit a JSON project.xcproj, older ones a project.pbxproj.
+# Both formats are handled so the identifier, target and team below actually
+# land in the project instead of silently no-opping.
+node scripts/patch-ios-project.mjs "$PROJECT_FILE" \
+  --app-id "$APP_BUNDLE_ID" \
+  --deployment-target "$DEPLOYMENT_TARGET" \
+  ${TEAM_ID:+--team-id "$TEAM_ID"}
 
 if [ -n "$TEAM_ID" ]; then
   TEAM_LINE="Development team: ${TEAM_ID}"
