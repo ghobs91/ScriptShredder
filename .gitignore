@@ -158,3 +158,6 @@ blob-report/
 
 # macOS
 .DS_Store
+
+# Local Xcode deploy output (archive, derived data, exported .ipa)
+/build/
