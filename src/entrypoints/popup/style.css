@@ -1,9 +1,20 @@
-body {
+/* Safari sizes extension popovers from the <html> element. When the width only
+   lives on <body>, the popover is sized from the viewport instead and the body
+   content overflows past the right edge and gets clipped. Keep the width here
+   and let <body> fill it. */
+html {
   width: 352px;
+  max-width: 100%;
+}
+
+body {
+  width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
 }
 
 .popup {
-  width: 352px;
+  width: 100%;
   min-height: 248px;
   background: var(--bg);
 }
@@ -26,8 +37,17 @@ body {
 
 .popup-main {
   display: grid;
+  /* minmax(0, 1fr) keeps the single column pinned to the popover width. A plain
+     auto column is sized by its items' min-content, so one wide script row used
+     to stretch every card past the right edge of the popover (visible as
+     clipping in Safari). */
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 0 14px 14px;
+}
+
+.popup-main > * {
+  min-width: 0;
 }
 
 .status-card {
@@ -258,8 +278,17 @@ body {
   padding: 3px 0;
 }
 
+/* The path sits directly in the flex row (no .script-copy wrapper), so it needs
+   to be able to shrink below its nowrap min-content width, otherwise it pushes
+   the whole card wider than the popover and the right side gets clipped. */
+.script-paths li > .script-path {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .script-copy {
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
@@ -289,9 +318,12 @@ body {
 
 .script-actions {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  justify-content: flex-end;
+  gap: 4px 6px;
+  min-width: 0;
 }
 
 .script-badge {
