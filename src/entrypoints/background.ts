@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
+import { effectiveGlobalScriptExceptions } from '../lib/categories';
 import {
   normalizeFrameOrigin,
   normalizeSiteInput,
@@ -111,7 +112,10 @@ export default defineBackground(() => {
             .filter((exception) => exception.site === site)
             .map((exception) => exception.script)
         : [],
-      globalScriptExceptions: settings.globalScriptExceptions,
+      globalScriptExceptions: effectiveGlobalScriptExceptions(
+        settings.globalScriptExceptions,
+        settings.categories,
+      ),
     };
   }
 
@@ -201,9 +205,17 @@ export default defineBackground(() => {
     console.error('[ScriptShredder] background task failed', error);
   }
 
-  browser.runtime.onInstalled.addListener(() => {
+  browser.runtime.onInstalled.addListener((details) => {
     void configureBadge().catch(reportError);
     void syncRules().catch(reportError);
+
+    // First run: let the user choose which optional categories may load
+    // everywhere before they browse into a broken checkout or login form.
+    if (details.reason === 'install') {
+      void browser.tabs
+        .create({ url: browser.runtime.getURL('/onboarding.html') })
+        .catch(reportError);
+    }
   });
 
   browser.runtime.onStartup.addListener(() => {
