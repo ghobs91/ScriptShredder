@@ -7,7 +7,12 @@ import {
   siteFromHostname,
 } from './domain';
 import {
-  DEFAULT_GLOBAL_SCRIPT_EXCEPTIONS,
+  DEFAULT_CATEGORY_SETTINGS,
+  effectiveGlobalScriptExceptions,
+  normalizeCategorySettings,
+  type CategorySettings,
+} from './categories';
+import {
   globalScriptExceptionCovers,
   MAX_GLOBAL_SCRIPT_EXCEPTIONS,
   normalizeGlobalScriptInput,
@@ -66,6 +71,10 @@ export type Settings = {
   iframeExceptions: IframeException[];
   /** Script and embed hosts allowed on every site. */
   globalScriptExceptions: string[];
+  /** Opt-in categories that add their hosts to the global allowlist. */
+  categories: CategorySettings;
+  /** True once the first-run onboarding choices have been saved. */
+  onboarded: boolean;
   hardening: HardeningSettings;
 };
 
@@ -74,7 +83,9 @@ export const DEFAULT_SETTINGS: Settings = {
   pausedSites: [],
   scriptExceptions: [],
   iframeExceptions: [],
-  globalScriptExceptions: [...DEFAULT_GLOBAL_SCRIPT_EXCEPTIONS],
+  globalScriptExceptions: [],
+  categories: { ...DEFAULT_CATEGORY_SETTINGS },
+  onboarded: false,
   hardening: DEFAULT_HARDENING,
 };
 
@@ -102,7 +113,9 @@ export function normalizeSettings(value: unknown): Settings {
       pausedSites: [],
       scriptExceptions: [],
       iframeExceptions: [],
-      globalScriptExceptions: [...DEFAULT_GLOBAL_SCRIPT_EXCEPTIONS],
+      globalScriptExceptions: [],
+      categories: { ...DEFAULT_CATEGORY_SETTINGS },
+      onboarded: false,
       hardening: normalizeHardening(undefined),
     };
   }
@@ -180,8 +193,9 @@ export function normalizeSettings(value: unknown): Settings {
     )
     .slice(0, MAX_IFRAME_EXCEPTIONS);
 
-  // A missing key means this is an older profile: seed the recommended hosts.
-  // An explicit array (even an empty one) is respected so removals stick.
+  // A missing key means an older profile that predates the category model.
+  // Those hosts now live in `categories.ts` and are on there, so the user's
+  // own list starts empty rather than duplicating them.
   const rawGlobals = record.globalScriptExceptions;
   const globalExceptions = Array.isArray(rawGlobals)
     ? rawGlobals.flatMap((value): string[] => {
@@ -189,7 +203,7 @@ export function normalizeSettings(value: unknown): Settings {
         const host = normalizeGlobalScriptInput(value);
         return host ? [host] : [];
       })
-    : [...DEFAULT_GLOBAL_SCRIPT_EXCEPTIONS];
+    : [];
 
   return {
     enabled,
@@ -200,6 +214,9 @@ export function normalizeSettings(value: unknown): Settings {
       0,
       MAX_GLOBAL_SCRIPT_EXCEPTIONS,
     ),
+    categories: normalizeCategorySettings(record.categories),
+    onboarded:
+      typeof record.onboarded === 'boolean' ? record.onboarded : false,
     hardening: normalizeHardening(record.hardening),
   };
 }
@@ -251,7 +268,8 @@ export function hasGlobalScriptException(
   settings: Settings,
   script: string,
 ): boolean {
-  return settings.globalScriptExceptions.some((exception) =>
-    globalScriptExceptionCovers(exception, script),
-  );
+  return effectiveGlobalScriptExceptions(
+    settings.globalScriptExceptions,
+    settings.categories,
+  ).some((exception) => globalScriptExceptionCovers(exception, script));
 }

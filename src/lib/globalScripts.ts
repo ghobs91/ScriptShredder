@@ -1,45 +1,7 @@
 /**
- * Hosts that are allowed to load scripts and embeds on every site.
- *
- * The defaults cover content-only CDNs and captcha providers that commonly
- * break pages when their scripts are treated as third-party. Tracking,
- * advertising, analytics, and session-replay hosts are deliberately excluded.
- *
- * Entries are normalized URLs. An origin entry (host plus `/`) covers the
- * host, its subdomains, and every path; a deeper path such as
- * `https://www.google.com/recaptcha/` is a prefix on that exact host.
+ * Cap on the user's own always-allowed hosts. Category hosts are not counted;
+ * they come from `categories.ts` and each category is a single toggle.
  */
-export const DEFAULT_GLOBAL_SCRIPT_EXCEPTIONS: readonly string[] = [
-  // Captchas and bot challenges.
-  'https://challenges.cloudflare.com/',
-  'https://hcaptcha.com/',
-  'https://www.google.com/recaptcha/',
-  'https://www.gstatic.com/recaptcha/',
-  'https://recaptcha.net/',
-
-  // Content and library CDNs.
-  'https://cloudfront.net/',
-  'https://jsdelivr.net/',
-  'https://cdnjs.cloudflare.com/',
-  'https://unpkg.com/',
-  'https://esm.sh/',
-  'https://cdn.skypack.dev/',
-  'https://ajax.googleapis.com/',
-  'https://code.jquery.com/',
-  'https://stackpath.bootstrapcdn.com/',
-  'https://cdn.tailwindcss.com/',
-  'https://cdn.ampproject.org/',
-
-  // Maps.
-  'https://maps.googleapis.com/',
-  'https://maps.gstatic.com/',
-
-  // Hosted website builders.
-  'https://cdn.shopify.com/',
-  'https://static.parastorage.com/',
-  'https://static1.squarespace.com/',
-];
-
 export const MAX_GLOBAL_SCRIPT_EXCEPTIONS = 300;
 
 const HTTP_PROTOCOLS = new Set(['http:', 'https:']);

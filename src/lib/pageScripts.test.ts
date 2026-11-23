@@ -6,6 +6,7 @@ import {
   isScriptBlocked,
   listThirdPartyScripts,
 } from './pageScripts';
+import { DEFAULT_CATEGORY_SETTINGS } from './categories';
 import { DEFAULT_HARDENING, type Settings } from './settings';
 
 const pageUrl = 'https://www.example.com/page';
@@ -25,6 +26,8 @@ function settings(patch: Partial<Settings> = {}): Settings {
     scriptExceptions: [],
     iframeExceptions: [],
     globalScriptExceptions: [],
+    categories: { ...DEFAULT_CATEGORY_SETTINGS },
+    onboarded: false,
     hardening: { ...DEFAULT_HARDENING },
     ...patch,
   };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_GLOBAL_SCRIPT_EXCEPTIONS } from './globalScripts';
+import { DEFAULT_CATEGORY_SETTINGS } from './categories';
 import {
   DEFAULT_HARDENING,
   hasGlobalScriptException,
@@ -12,7 +12,9 @@ const defaults = {
   pausedSites: [],
   scriptExceptions: [],
   iframeExceptions: [],
-  globalScriptExceptions: [...DEFAULT_GLOBAL_SCRIPT_EXCEPTIONS],
+  globalScriptExceptions: [],
+  categories: { ...DEFAULT_CATEGORY_SETTINGS },
+  onboarded: false,
   hardening: { ...DEFAULT_HARDENING },
 };
 
@@ -124,9 +126,9 @@ describe('normalizeSettings', () => {
     ).toEqual([]);
   });
 
-  it('seeds the recommended global hosts when the key is missing', () => {
+  it('seeds no global hosts when the key is missing, since categories cover them', () => {
     expect(normalizeSettings({ enabled: true }).globalScriptExceptions).toEqual(
-      [...DEFAULT_GLOBAL_SCRIPT_EXCEPTIONS],
+      [],
     );
   });
 
@@ -252,6 +254,32 @@ describe('hasGlobalScriptException', () => {
         settings,
         'https://cloudfront.net.evil.test/app.js',
       ),
+    ).toBe(false);
+  });
+
+  it('treats hosts from enabled categories as globally allowed', () => {
+    const off = normalizeSettings({ globalScriptExceptions: [] });
+    const on = normalizeSettings({
+      globalScriptExceptions: [],
+      categories: { payments: true, auth: false },
+    });
+
+    expect(
+      hasGlobalScriptException(off, 'https://js.stripe.com/v3/'),
+    ).toBe(false);
+    expect(
+      hasGlobalScriptException(on, 'https://js.stripe.com/v3/'),
+    ).toBe(true);
+    expect(
+      hasGlobalScriptException(on, 'https://m.stripe.network/inner.html'),
+    ).toBe(true);
+    // A host from a category that is still off does not leak in.
+    expect(hasGlobalScriptException(on, 'https://cdn.auth0.com/js/app.js')).toBe(
+      false,
+    );
+    // Unrelated Google scripts stay blocked even though /gsi/ is allowed.
+    expect(
+      hasGlobalScriptException(on, 'https://accounts.google.com/gsi/x.js'),
     ).toBe(false);
   });
 });

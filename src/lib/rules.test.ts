@@ -13,6 +13,17 @@ import {
   buildDynamicRules,
 } from './rules';
 import { DEFAULT_HARDENING, type Settings } from './settings';
+import { ALLOW_CATEGORIES } from './categories';
+
+/** Every allow category off, so rule counts stay about the host list under test. */
+const NO_CATEGORIES = {
+  payments: false,
+  auth: false,
+  challenges: false,
+  cdn: false,
+  maps: false,
+  builders: false,
+};
 
 const base: Settings = {
   enabled: true,
@@ -20,6 +31,8 @@ const base: Settings = {
   scriptExceptions: [],
   iframeExceptions: [],
   globalScriptExceptions: [],
+  categories: { ...NO_CATEGORIES },
+  onboarded: false,
   hardening: { ...DEFAULT_HARDENING },
 };
 
@@ -155,6 +168,45 @@ describe('buildDynamicRules', () => {
         resourceTypes: ['script', 'sub_frame'],
       },
     });
+  });
+
+  it('adds one allow rule per host from enabled categories', () => {
+    const rules = buildDynamicRules({
+      ...base,
+      categories: { ...NO_CATEGORIES, payments: true },
+    });
+    const globalRules = rules.filter(
+      (rule) => rule.id >= ALLOW_GLOBAL_SCRIPT_RULE_ID_BASE,
+    );
+
+    expect(globalRules).toHaveLength(
+      ALLOW_CATEGORIES.find((category) => category.id === 'payments')!.hosts
+        .length,
+    );
+    expect(
+      globalRules.some(
+        (rule) => rule.condition.urlFilter === '||js.stripe.com^',
+      ),
+    ).toBe(true);
+    expect(
+      globalRules.some(
+        (rule) => rule.condition.urlFilter === '|https://accounts.google.com/gsi/',
+      ),
+    ).toBe(false);
+    expect(
+      globalRules.every(
+        (rule) =>
+          rule.condition.resourceTypes?.join(',') === 'script,sub_frame',
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps category hosts blocked when every category is off', () => {
+    const rules = buildDynamicRules(base);
+
+    expect(
+      rules.some((rule) => rule.id >= ALLOW_GLOBAL_SCRIPT_RULE_ID_BASE),
+    ).toBe(false);
   });
 
   it('adds an allow rule per iframe exception', () => {

@@ -4,7 +4,12 @@ import { ShieldIcon } from '../../components/icons';
 import { Toggle } from '../../components/Toggle';
 import { isOriginScriptUrl, normalizeSiteInput } from '../../lib/domain';
 import {
-  DEFAULT_GLOBAL_SCRIPT_EXCEPTIONS,
+  ALLOW_CATEGORIES,
+  categoryForHost,
+  effectiveGlobalScriptExceptions,
+  type AllowCategoryId,
+} from '../../lib/categories';
+import {
   globalScriptExceptionCovers,
   MAX_GLOBAL_SCRIPT_EXCEPTIONS,
   normalizeGlobalScriptInput,
@@ -60,6 +65,37 @@ export function App() {
   const version = browser.runtime.getManifest().version;
   const totalBlocks = stats?.total ?? 0;
   const topScripts = stats?.scripts.slice(0, 10) ?? [];
+  const effectiveGlobals = effectiveGlobalScriptExceptions(
+    settings.globalScriptExceptions,
+    settings.categories,
+  );
+  const enabledCategories = ALLOW_CATEGORIES.filter(
+    (category) => settings.categories[category.id],
+  );
+
+  const openOnboarding = () => {
+    void browser.tabs.create({
+      url: browser.runtime.getURL('/onboarding.html'),
+    });
+  };
+
+  const toggleCategory = async (id: AllowCategoryId) => {
+    if (busy) return;
+    setMessage(null);
+
+    const next = await commit((current) => ({
+      ...current,
+      categories: { ...current.categories, [id]: !current.categories[id] },
+      onboarded: true,
+    }));
+
+    if (next) {
+      setMessage({
+        tone: 'success',
+        text: `${next.categories[id] ? 'Allowing' : 'Blocking'} ${ALLOW_CATEGORIES.find((category) => category.id === id)?.label.toLowerCase()} on every site. Reload open tabs to apply it.`,
+      });
+    }
+  };
 
   const commit = async (
     change: (current: Settings) => Settings,
@@ -218,6 +254,15 @@ export function App() {
       return;
     }
 
+    const category = categoryForHost(host, settings.categories);
+    if (category) {
+      setMessage({
+        tone: 'error',
+        text: `${formatGlobalException(host)} is already allowed by the ${category.label.toLowerCase()} category.`,
+      });
+      return;
+    }
+
     if (
       settings.globalScriptExceptions.length >= MAX_GLOBAL_SCRIPT_EXCEPTIONS
     ) {
@@ -261,28 +306,6 @@ export function App() {
       setMessage({
         tone: 'success',
         text: `Blocking ${formatGlobalException(host)} everywhere again.`,
-      });
-    }
-  };
-
-  const restoreDefaultGlobalHosts = async () => {
-    if (busy) return;
-    setMessage(null);
-
-    const next = await commit((current) => ({
-      ...current,
-      globalScriptExceptions: [
-        ...new Set([
-          ...current.globalScriptExceptions,
-          ...DEFAULT_GLOBAL_SCRIPT_EXCEPTIONS,
-        ]),
-      ],
-    }));
-
-    if (next) {
-      setMessage({
-        tone: 'success',
-        text: 'Recommended content and captcha hosts are allowed everywhere again.',
       });
     }
   };
@@ -351,10 +374,6 @@ export function App() {
   };
 
   const pausedCount = settings.pausedSites.length;
-  const missingDefaultGlobals = DEFAULT_GLOBAL_SCRIPT_EXCEPTIONS.filter(
-    (host) => !settings.globalScriptExceptions.includes(host),
-  );
-
   const exceptionGroups = new Map<string, string[]>();
   for (const exception of settings.scriptExceptions) {
     const scripts = exceptionGroups.get(exception.site) ?? [];
@@ -438,6 +457,74 @@ export function App() {
             ? 'Active on all sites except paused ones'
             : 'Off everywhere'}
         </p>
+      </section>
+
+      <section className="card">
+        <div className="row">
+          <div className="row-copy">
+            <h3>
+              Allow categories everywhere
+              <span className="count-badge">
+                {enabledCategories.length}/{ALLOW_CATEGORIES.length}
+              </span>
+            </h3>
+            <p className="note">
+              Each category adds a fixed list of hosts to the always-allowed
+              list on every site. Anything not in an enabled category stays
+              blocked. The recommended categories ship on; payment and sign-in
+              widgets ship off.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="text-action"
+            onClick={openOnboarding}
+            disabled={busy}
+          >
+            {settings.onboarded ? 'Run setup again' : 'Finish setup'}
+          </button>
+        </div>
+
+        <ul className="category-list">
+          {ALLOW_CATEGORIES.map((category) => {
+            const checked = settings.categories[category.id];
+
+            return (
+              <li className="category-row" key={category.id}>
+                <div className="category-copy">
+                  <span className="category-label">
+                    {category.label}
+                    {category.defaultEnabled ? (
+                      <span className="category-flag">on by default</span>
+                    ) : null}
+                  </span>
+                  <span className="category-summary">
+                    {category.summary}
+                  </span>
+                  <details className="category-hosts">
+                    <summary>
+                      {category.hosts.length} hosts{' '}
+                      {checked ? 'allowed everywhere' : 'blocked'}
+                    </summary>
+                    <ul className="host-list">
+                      {category.hosts.map((host) => (
+                        <li key={host} className="mono">
+                          {formatGlobalException(host)}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                </div>
+                <Toggle
+                  checked={checked}
+                  onChange={() => void toggleCategory(category.id)}
+                  disabled={busy}
+                  label={`${checked ? 'Stop allowing' : 'Allow'} ${category.label.toLowerCase()} on every site`}
+                />
+              </li>
+            );
+          })}
+        </ul>
       </section>
 
       <section className="card">
@@ -636,23 +723,18 @@ export function App() {
               </span>
             </h3>
             <p className="note">
-              Scripts and embeds from these hosts load on every site. The
-              recommended defaults cover common content CDNs, captcha
-              providers, and hosted site builders. Remove any you don&apos;t
-              want, or add your own.
+              Your own entries, on top of the enabled categories above. Scripts
+              and embeds from these hosts load on every site. Add one when a
+              site breaks and no category covers it.
             </p>
           </div>
-          {missingDefaultGlobals.length > 0 ? (
-            <button
-              type="button"
-              className="text-action"
-              onClick={() => void restoreDefaultGlobalHosts()}
-              disabled={busy}
-            >
-              Restore defaults
-            </button>
-          ) : null}
         </div>
+
+        <p className="inline-status">
+          {effectiveGlobals.length} host
+          {effectiveGlobals.length === 1 ? '' : 's'} allowed on every site,
+          including enabled categories
+        </p>
 
         <form
           className="add-form"

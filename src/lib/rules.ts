@@ -1,4 +1,5 @@
 import type { Browser } from 'wxt/browser';
+import { globalAllowEntries } from './categories';
 import { globalScriptRuleFilter } from './globalScripts';
 import type { Settings } from './settings';
 import { TRACKING_PARAM_NAMES } from './tracking';
@@ -142,9 +143,12 @@ export function buildDynamicRules(
     });
   }
 
-  const globalExceptions = [...new Set(settings.globalScriptExceptions)].sort();
-  for (const [index, exception] of globalExceptions.entries()) {
-    const urlFilter = globalScriptRuleFilter(exception);
+  const globalEntries = globalAllowEntries(
+    settings.globalScriptExceptions,
+    settings.categories,
+  );
+  for (const [index, entry] of globalEntries.entries()) {
+    const urlFilter = globalScriptRuleFilter(entry.host);
     if (!urlFilter) continue;
 
     rules.push({
@@ -154,7 +158,8 @@ export function buildDynamicRules(
       condition: {
         // Global exceptions apply to every initiator, so no initiatorDomains.
         urlFilter,
-        resourceTypes: ['script', 'sub_frame'],
+        resourceTypes:
+          entry.resourceTypes as `${Browser.declarativeNetRequest.ResourceType}`[],
       },
     });
   }

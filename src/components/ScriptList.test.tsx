@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { describePageScripts, type PageScript } from '../lib/pageScripts';
+import { DEFAULT_CATEGORY_SETTINGS } from '../lib/categories';
 import { DEFAULT_HARDENING, type Settings } from '../lib/settings';
 import { ScriptList } from './ScriptList';
 
@@ -18,6 +19,8 @@ function settings(patch: Partial<Settings> = {}): Settings {
     scriptExceptions: [],
     iframeExceptions: [],
     globalScriptExceptions: [],
+    categories: { ...DEFAULT_CATEGORY_SETTINGS },
+    onboarded: false,
     hardening: { ...DEFAULT_HARDENING },
     ...patch,
   };
