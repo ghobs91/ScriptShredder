@@ -36,6 +36,13 @@ node scripts/patch-ios-project.mjs "$PROJECT_FILE" \
   --deployment-target "$DEPLOYMENT_TARGET" \
   ${TEAM_ID:+--team-id "$TEAM_ID"}
 
+# Answer App Store Connect export compliance in the bundle. Without this key each
+# upload lands as MISSING_EXPORT_COMPLIANCE and never reaches testers, because the
+# extension only speaks HTTPS, which is exempt encryption.
+INFO_PLIST="$(dirname "$PROJECT_FILE")/ScriptShredder/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$INFO_PLIST" 2>/dev/null \
+  || /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" "$INFO_PLIST"
+
 if [ -n "$TEAM_ID" ]; then
   TEAM_LINE="Development team: ${TEAM_ID}"
 else
