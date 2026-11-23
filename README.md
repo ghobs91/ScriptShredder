@@ -8,10 +8,11 @@ Most script blockers are all-or-nothing: run every script, or run none of them. 
 
 - Blocks third-party `<script>`, dynamic `import()`, and other network-level script requests by default.
 - Keeps first-party scripts, including subdomains such as `cdn.example.com` on `www.example.com`, working.
-- Ships an always-allowed list for content-only CDNs and captcha providers, so common infrastructure such as `cloudfront.net`, `challenges.cloudflare.com`, jsDelivr, unpkg, and reCAPTCHA keeps working on every site.
+- Asks on first run — and again from Settings — which categories of third-party scripts may run on every site. There are six: payment widgets, sign-in providers, captchas, content CDNs, maps, and hosted site builders. Captchas, content CDNs, maps, and site builders ship on, because blocking them breaks ordinary pages; payment and sign-in widgets ship off. Nothing outside a category is allowed.
+- Keeps only the hosts in the categories you have enabled: `challenges.cloudflare.com`, jsDelivr, unpkg, reCAPTCHA, Google Maps, Shopify assets, Stripe, PayPal, the Google and Apple sign-in script hosts, and the rest of the documented list. No host is allowed implicitly.
 - Lists the third-party scripts detected on the current page in the popup, grouped by host, with one **Allow all** action per host on that site (or **Allow** for a single path) and an **Everywhere** action that allows the host on every site.
 - Adds a per-site pause list for sites that break, stored locally.
-- Lets you add or remove always-allowed hosts in Settings, and restore the recommended defaults.
+- Lets you add or remove always-allowed hosts in Settings, and turn any category on or off there.
 - Keeps a local counter of the most frequently blocked third-party scripts.
 - Adds a **Balanced hardening** layer:
   - blocks third-party `ping`/beacon and CSP report requests;
@@ -24,22 +25,28 @@ Most script blockers are all-or-nothing: run every script, or run none of them. 
 - Runs on Chrome, Firefox, and Safari from one codebase with Manifest V3.
 - Has no accounts, analytics, telemetry, or network services.
 
-## Default always-allowed hosts
+## Allow categories everywhere
 
-These hosts are allowed to load scripts and embeds on every site by default. They are content or challenge infrastructure, not ad, analytics, or session-replay services. The list is editable in Settings and can be restored to the defaults at any time.
+Every category is a switch. The first run opens a setup page listing all six, and the same switches live in Settings under **Allow categories everywhere**, where **Run setup again** reopens the setup page.
 
-| Purpose | Hosts |
-| --- | --- |
-| Captchas and bot challenges | `challenges.cloudflare.com`, `hcaptcha.com`, `www.google.com/recaptcha/`, `www.gstatic.com/recaptcha/`, `recaptcha.net` |
-| Content and library CDNs | `cloudfront.net`, `jsdelivr.net`, `cdnjs.cloudflare.com`, `unpkg.com`, `esm.sh`, `cdn.skypack.dev`, `ajax.googleapis.com`, `code.jquery.com`, `stackpath.bootstrapcdn.com`, `cdn.tailwindcss.com`, `cdn.ampproject.org` |
-| Maps | `maps.googleapis.com`, `maps.gstatic.com` |
-| Hosted site builders | `cdn.shopify.com`, `static.parastorage.com`, `static1.squarespace.com` |
+| Category | On by default | Hosts |
+| --- | --- | --- |
+| Payment widgets | No | `js.stripe.com`, `m.stripe.network`, `hooks.stripe.com`, `www.paypal.com/sdk/`, `www.paypalobjects.com`, `checkoutshopper-live.adyen.com`, `js.braintreegateway.com`, `js.squareup.com`, `js.squarecdn.com`, `web.squarecdn.com`, `x.klarnacdn.net`, `cdn-assets.affirm.com`, `static-na.payments-amazon.com`, `js.authorize.net`, `applepay.cdn-apple.com`, `pay.google.com/gp/p/js/` |
+| Sign-in providers | No | `cdn.auth0.com`, `alcdn.msauth.net`, `accounts.google.com/gsi/`, `appleid.cdn-apple.com` |
+| Captchas and bot challenges | Yes | `challenges.cloudflare.com`, `hcaptcha.com`, `www.google.com/recaptcha/`, `www.gstatic.com/recaptcha/`, `recaptcha.net` |
+| Content CDNs | Yes | `cloudfront.net`, `jsdelivr.net`, `cdnjs.cloudflare.com`, `unpkg.com`, `esm.sh`, `cdn.skypack.dev`, `ajax.googleapis.com`, `code.jquery.com`, `stackpath.bootstrapcdn.com`, `cdn.tailwindcss.com`, `cdn.ampproject.org` |
+| Maps | Yes | `maps.googleapis.com`, `maps.gstatic.com` |
+| Hosted site builders | Yes | `cdn.shopify.com`, `static.parastorage.com`, `static1.squarespace.com` |
 
-An origin entry (host plus `/`) covers the host, its subdomains, and every path. A deeper path ending in `/`, such as `www.google.com/recaptcha/`, covers every script below that path on the exact host, which keeps reCAPTCHA working without allowing every Google script.
+Every entry covers `script` and third-party `sub_frame` requests, so both the widget script and its hosted frame load. Turning a category on adds exactly those hosts; turning it off removes them everywhere. Analytics, tag managers, ad networks, social SDKs, and identity domains stay blocked whether or not a category is on.
 
-`cloudfront.net` and `jsdelivr.net` are generic CDNs, so a tracker hosted on them would also be allowed. They are included because they commonly serve site content and break pages when blocked; remove them in Settings if you prefer strict blocking.
+The four enabled-on-first-run categories are the challenge and content plumbing whose absence breaks ordinary pages: a login form with a Turnstile or reCAPTCHA widget, a docs site loading a library from jsDelivr, a page with a Google Map, a Shopify storefront. Payment and sign-in widgets start off because they only appear at checkout or login, so a break there is easy to attribute and to fix by turning one switch on.
 
-Deliberately excluded: `googletagmanager.com`, `google-analytics.com`, `doubleclick.net`, `connect.facebook.net`, `static.cloudflareinsights.com`, `cdn.segment.com`, `cdn.mxpnl.com`, `static.hotjar.com`, `cdn.onesignal.com`, and similar advertising, analytics, session-replay, and push-notification hosts.
+An origin entry (host plus `/`) covers the host, its subdomains, and every path. A deeper path ending in `/` covers every script below that path on the exact host: `accounts.google.com/gsi/` keeps the Google sign-in button working while `accounts.google.com` itself and the rest of that host stay blocked, `pay.google.com/gp/p/js/` does the same for Google Pay, and `www.google.com/recaptcha/` allows reCAPTCHA without allowing every Google script. `appleid.cdn-apple.com` and `cdn.auth0.com` are dedicated script hosts, not the providers' whole identity domains.
+
+`cloudfront.net` and `jsdelivr.net` are generic CDNs, so a tracker hosted on them would also be allowed. They are included because they commonly serve site content and break pages when blocked; turn the **Content CDNs** category off if you prefer strict blocking.
+
+Deliberately excluded from every category: `googletagmanager.com`, `google-analytics.com`, `doubleclick.net`, `connect.facebook.net`, `static.cloudflareinsights.com`, `cdn.segment.com`, `cdn.mxpnl.com`, `static.hotjar.com`, `cdn.onesignal.com`, and similar advertising, analytics, session-replay, and push-notification hosts. Settings also holds your own extra always-allowed hosts, which are added on top of the enabled categories.
 
 ## Browser support
 
@@ -90,7 +97,7 @@ The first end-to-end run needs a Playwright browser:
 npx playwright install chromium
 ```
 
-The e2e server maps `site.test`, `api.site.test`, `cdn.test`, and `widget.test` to `127.0.0.1` inside Chromium. It verifies that:
+The e2e server maps `site.test`, `api.site.test`, `cdn.test`, `widget.test`, `shop.test`, and `js.stripe.com` to `127.0.0.1` inside Chromium, and serves `js.stripe.com` over TLS because Chromium refuses plain HTTP for that HSTS-preloaded host. It verifies that:
 
 1. A script from `cdn.test` is blocked on `site.test`.
 2. The toolbar badge matches the page's blocked/modified action list.
@@ -102,11 +109,15 @@ The e2e server maps `site.test`, `api.site.test`, `cdn.test`, and `widget.test` 
 8. Allowing a single script on `site.test` lets it load, and removing that exception blocks it again.
 9. Allowing a whole script origin on `site.test` lets every path on that host load, and removing that exception blocks it again.
 10. Allowing a host everywhere lets it load on every site, and removing it blocks it everywhere again.
-11. Removing a paused site blocks it again.
-12. Tracking parameters are removed from the initial navigation and from link clicks.
-13. Third-party speculation links and `ping`/`attributionsrc` attributes are removed.
-14. A third-party iframe loads only after clicking its placeholder, and the embed exception can be removed.
-15. `Sec-GPC` is sent and toggling Referer removal removes the header from third-party requests.
+11. A payment script stays blocked, and the payment server is never contacted, while the payment category is off.
+12. Turning on the payment category in Settings loads that script on two different sites and keeps it loading across reloads, while the page's other third-party script stays blocked and the sign-in hosts stay out of the rule set.
+13. On a fresh profile the shipped defaults allow the captcha, CDN, maps, and site-builder hosts and nothing else: a jsDelivr script really loads from the CDN host while the tracker beside it is blocked, and turning the content-CDN category off blocks it again on the next load.
+14. The setup page lists every category, saves a toggle, and makes the allowed script load afterwards.
+15. Removing a paused site blocks it again.
+16. Tracking parameters are removed from the initial navigation and from link clicks.
+17. Third-party speculation links and `ping`/`attributionsrc` attributes are removed.
+18. A third-party iframe loads only after clicking its placeholder, and the embed exception can be removed.
+19. `Sec-GPC` is sent and toggling Referer removal removes the header from third-party requests.
 
 ## How it works
 
@@ -263,9 +274,11 @@ src/
     collector.content.ts # Top-frame script collector (no page text)
     popup/               # Toolbar popup (React)
     options/             # Full settings page (React)
+    onboarding/          # First-run choice of allow categories (React)
   lib/
     domain.ts            # URL -> registrable domain and URL/origin normalization
-    globalScripts.ts     # Always-allowed host defaults, matching, and rule filters
+    categories.ts        # "Allow everywhere" categories, their hosts, and which ship on
+    globalScripts.ts     # Always-allowed host matching and declarativeNetRequest filters
     pageScripts.ts       # Third-party classification and blocked-script filtering
     rules.ts             # DNR builder: blocking, pause, exceptions, headers, redirects
     settings.ts          # Settings, hardening policy, script/iframe/global exceptions
@@ -286,7 +299,7 @@ tests/e2e/               # Playwright test and local test server
 ## Permissions
 
 - `declarativeNetRequest` — block, allow, redirect, and modify headers on network requests without reading them.
-- `storage` — store the on/off flag, paused sites, per-site script and embed exceptions, always-allowed hosts, hardening policy, and local counters.
+- `storage` — store the on/off flag, paused sites, per-site script and embed exceptions, always-allowed hosts, enabled allow categories, hardening policy, and local counters.
 - `activeTab` — read the current tab's domain when the popup opens and reload it after a change.
 - Host access to `http`/`https` pages — the content script reads script/script-preload URLs and applies DOM hardening (iframe placeholders, tracking-parameter cleanup, speculative-link and ping-attribute removal). It does not read page text, form data, cookies, or request bodies.
 
@@ -294,7 +307,7 @@ The host permission is explicit because header modification and redirect rules r
 
 ## Privacy
 
-Everything runs locally. The only persisted data is the global on/off flag, paused domains, per-site script and iframe exceptions, always-allowed hosts, hardening toggles, and aggregate blocked-script counters, all in `browser.storage.local`. The content script sends script URLs and page context requests to the extension's own background worker, never to a server. ScriptShredder makes no network requests of its own and has no analytics, telemetry, accounts, or remote configuration. Removing tracking parameters and Referer/Client Hints is done at the browser request layer or in the page DOM, not by a proxy.
+Everything runs locally. The only persisted data is the global on/off flag, paused domains, per-site script and iframe exceptions, always-allowed hosts, which allow categories are on, hardening toggles, and aggregate blocked-script counters, all in `browser.storage.local`. The content script sends script URLs and page context requests to the extension's own background worker, never to a server. ScriptShredder makes no network requests of its own and has no analytics, telemetry, accounts, or remote configuration. Removing tracking parameters and Referer/Client Hints is done at the browser request layer or in the page DOM, not by a proxy.
 
 ## Packaging
 
