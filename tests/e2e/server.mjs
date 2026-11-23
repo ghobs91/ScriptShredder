@@ -1,6 +1,10 @@
 import { createServer } from 'node:http';
+import { createServer as createTlsServer } from 'node:https';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const PORT = 4173;
+const TLS_PORT = 4174;
 
 const page = `<!doctype html>
 <html lang="en">
@@ -47,6 +51,24 @@ const cleanPage = `<!doctype html>
   <body><p>clean page</p></body>
 </html>`;
 
+const checkoutPage = `<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Checkout</title></head>
+  <body>
+    <script src="https://js.stripe.com:${TLS_PORT}/payments.js"></script>
+    <script src="http://cdn.test:${PORT}/tracker.js"></script>
+  </body>
+</html>`;
+
+const cdnPage = `<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>CDN libraries</title></head>
+  <body>
+    <script src="https://jsdelivr.net:${TLS_PORT}/lib.js"></script>
+    <script src="http://cdn.test:${PORT}/tracker.js"></script>
+  </body>
+</html>`;
+
 const embedPage = `<!doctype html>
 <html lang="en">
   <head><meta charset="utf-8" /><title>Embed</title></head>
@@ -60,6 +82,8 @@ const pixel = Buffer.from(
 
 let lastImageHeaders = null;
 let lastPageUrl = null;
+let paymentsHits = 0;
+let libHits = 0;
 
 function selectedHeaders(headers) {
   return {
@@ -91,6 +115,31 @@ const server = createServer((request, response) => {
   if (url.pathname === '/clean') {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     response.end(cleanPage);
+    return;
+  }
+
+  if (url.pathname === '/checkout') {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(checkoutPage);
+    return;
+  }
+
+  if (url.pathname === '/cdn-page') {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(cdnPage);
+    return;
+  }
+
+  if (url.pathname === '/lib-hits.json') {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ hits: libHits }));
+    return;
+  }
+
+  if (url.pathname === '/reset-lib-hits') {
+    libHits = 0;
+    response.writeHead(204);
+    response.end();
     return;
   }
 
@@ -139,6 +188,19 @@ const server = createServer((request, response) => {
     return;
   }
 
+  if (url.pathname === '/payments-hits.json') {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ hits: paymentsHits }));
+    return;
+  }
+
+  if (url.pathname === '/reset-payments-hits') {
+    paymentsHits = 0;
+    response.writeHead(204);
+    response.end();
+    return;
+  }
+
   if (url.pathname === '/ping') {
     response.writeHead(204);
     response.end();
@@ -169,6 +231,45 @@ const server = createServer((request, response) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`e2e server listening on http://127.0.0.1:${PORT}`);
+});
+
+const fixtureDir = new URL('./fixtures/', import.meta.url);
+
+// js.stripe.com is on the HSTS preload list, so Chromium refuses plain HTTP
+// for it. Serve the mapped payment host over TLS to match how it really loads.
+createTlsServer(
+  {
+    key: readFileSync(fileURLToPath(new URL('stripe-test-key.pem', fixtureDir))),
+    cert: readFileSync(
+      fileURLToPath(new URL('stripe-test-cert.pem', fixtureDir)),
+    ),
+  },
+  (request, response) => {
+    const url = new URL(request.url ?? '/', 'https://localhost');
+
+    response.setHeader('cache-control', 'no-store');
+
+    if (url.pathname === '/lib.js') {
+      libHits += 1;
+      response.writeHead(200, { 'content-type': 'text/javascript' });
+      response.end('window.libLoaded = true;');
+      return;
+    }
+
+    if (url.pathname === '/payments.js') {
+      paymentsHits += 1;
+      response.writeHead(200, { 'content-type': 'text/javascript' });
+      response.end(
+        'window.stripeLoaded = true; window.paymentsOrigin = location.origin;',
+      );
+      return;
+    }
+
+    response.writeHead(404, { 'content-type': 'text/plain' });
+    response.end('not found');
+  },
+).listen(TLS_PORT, '127.0.0.1', () => {
+  console.log(`e2e tls server listening on https://127.0.0.1:${TLS_PORT}`);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

@@ -15,6 +15,9 @@ type Flags = {
   firstPartyLoaded?: boolean;
   sameSiteLoaded?: boolean;
   thirdPartyLoaded?: boolean;
+  stripeLoaded?: boolean;
+  paymentsOrigin?: string;
+  libLoaded?: boolean;
 };
 
 type BlockedStats = {
@@ -42,6 +45,14 @@ async function readFlags(page: Page): Promise<Flags> {
       .sameSiteLoaded as boolean | undefined,
     thirdPartyLoaded: (window as unknown as Record<string, unknown>)
       .thirdPartyLoaded as boolean | undefined,
+    stripeLoaded: (window as unknown as Record<string, unknown>).stripeLoaded as
+      | boolean
+      | undefined,
+    paymentsOrigin: (window as unknown as Record<string, unknown>)
+      .paymentsOrigin as string | undefined,
+    libLoaded: (window as unknown as Record<string, unknown>).libLoaded as
+      | boolean
+      | undefined,
   }));
 }
 
@@ -148,9 +159,9 @@ async function openOptions(context: BrowserContext) {
   return page;
 }
 
-async function openSite(context: BrowserContext, pathname = '/') {
+async function openSite(context: BrowserContext, pathname = '/', host = 'site.test') {
   const page = await context.newPage();
-  await page.goto(`http://site.test:4173${pathname}`, { waitUntil: 'load' });
+  await page.goto(`http://${host}:4173${pathname}`, { waitUntil: 'load' });
   return page;
 }
 
@@ -161,6 +172,26 @@ async function fetchImageHeaders(): Promise<ImageHeaders> {
 
 async function resetImageHeaders(): Promise<void> {
   await fetch('http://127.0.0.1:4173/reset-headers');
+}
+
+async function fetchPaymentsHits(): Promise<number> {
+  const response = await fetch('http://127.0.0.1:4173/payments-hits.json');
+  const body = (await response.json()) as { hits: number };
+  return body.hits;
+}
+
+async function resetPaymentsHits(): Promise<void> {
+  await fetch('http://127.0.0.1:4173/reset-payments-hits');
+}
+
+async function fetchLibHits(): Promise<number> {
+  const response = await fetch('http://127.0.0.1:4173/lib-hits.json');
+  const body = (await response.json()) as { hits: number };
+  return body.hits;
+}
+
+async function resetLibHits(): Promise<void> {
+  await fetch('http://127.0.0.1:4173/reset-lib-hits');
 }
 
 async function fetchPageUrl(): Promise<{ url: string | null }> {
@@ -182,7 +213,8 @@ test.describe('third-party script blocking', () => {
       args: [
         `--disable-extensions-except=${extensionPath}`,
         `--load-extension=${extensionPath}`,
-        '--host-resolver-rules=MAP site.test 127.0.0.1, MAP api.site.test 127.0.0.1, MAP cdn.test 127.0.0.1, MAP widget.test 127.0.0.1',
+        '--ignore-certificate-errors',
+        '--host-resolver-rules=MAP site.test 127.0.0.1, MAP api.site.test 127.0.0.1, MAP cdn.test 127.0.0.1, MAP widget.test 127.0.0.1, MAP shop.test 127.0.0.1, MAP js.stripe.com 127.0.0.1, MAP jsdelivr.net 127.0.0.1',
       ],
     });
   });
@@ -325,6 +357,171 @@ test.describe('third-party script blocking', () => {
 
     expect(flags.firstPartyLoaded).toBe(true);
     expect(flags.thirdPartyLoaded).toBe(true);
+  });
+
+  test('keeps payment scripts blocked while every category is off', async () => {
+    await expect
+      .poll(async () => Boolean(await getBlockRule(context)))
+      .toBe(true);
+
+    await resetPaymentsHits();
+
+    const page = await openSite(context, '/checkout');
+    const flags = await readFlags(page);
+
+    expect(flags.stripeLoaded).toBeUndefined();
+    // The unrelated third-party script on the same page is blocked too.
+    expect(flags.thirdPartyLoaded).toBeUndefined();
+    // The payment host was never contacted at all.
+    expect(await fetchPaymentsHits()).toBe(0);
+  });
+
+  test('allows category scripts on every site once the category is on', async () => {
+    await expect
+      .poll(async () => Boolean(await getBlockRule(context)))
+      .toBe(true);
+
+    const options = await openOptions(context);
+    await options
+      .getByRole('switch', { name: /Allow payment widgets/i })
+      .click();
+
+    await expect
+      .poll(async () =>
+        (await getDynamicRules(context)).some(
+          (rule) =>
+            rule.condition.urlFilter === '||js.stripe.com^' &&
+            rule.action.type === 'allow' &&
+            rule.condition.resourceTypes?.join(',') === 'script,sub_frame',
+        ),
+      )
+      .toBe(true);
+
+    await resetPaymentsHits();
+
+    const page = await openSite(context, '/checkout');
+    const flags = await readFlags(page);
+
+    expect(flags.stripeLoaded).toBe(true);
+    expect(await fetchPaymentsHits()).toBe(1);
+    // Only the opted-in category is allowed; everything else still blocks.
+    expect(flags.thirdPartyLoaded).toBeUndefined();
+
+    // Enabling it once keeps working across sites and reloads.
+    const otherSite = await openSite(context, '/checkout', 'shop.test');
+    expect((await readFlags(otherSite)).stripeLoaded).toBe(true);
+
+    await otherSite.reload({ waitUntil: 'load' });
+    expect((await readFlags(otherSite)).stripeLoaded).toBe(true);
+    expect((await readFlags(otherSite)).thirdPartyLoaded).toBeUndefined();
+
+    // Sign-in hosts were never opted into and stay blocked.
+    expect(
+      (await getDynamicRules(context)).some(
+        (rule) => rule.condition.urlFilter === '||cdn.auth0.com^',
+      ),
+    ).toBe(false);
+  });
+
+  test('allows the recommended categories out of the box', async () => {
+    // A fresh profile ships the infrastructure categories on and the widget
+    // categories off, with no implicit host list behind them: the rules below
+    // are built from the shipped defaults alone.
+    const allowFiltersOf = async () =>
+      (await getDynamicRules(context))
+        .filter((rule) => rule.action.type === 'allow')
+        .map((rule) => rule.condition.urlFilter);
+
+    await expect
+      .poll(allowFiltersOf)
+      .toContain('||challenges.cloudflare.com^');
+
+    const allowFilters = await allowFiltersOf();
+
+    expect(allowFilters).toContain('||challenges.cloudflare.com^');
+    expect(allowFilters).toContain('||jsdelivr.net^');
+    expect(allowFilters).toContain('||cdn.shopify.com^');
+    // Widget categories stay blocked, as do the trackers this extension exists
+    // to stop.
+    expect(allowFilters).not.toContain('||js.stripe.com^');
+    expect(allowFilters).not.toContain('||cdn.auth0.com^');
+    expect(allowFilters).not.toContain('||www.googletagmanager.com^');
+
+    await resetLibHits();
+
+    const page = await openSite(context, '/cdn-page');
+    const flags = await readFlags(page);
+
+    // The CDN-category script really ran: the CDN host served it and the page
+    // executed it.
+    expect(flags.libLoaded).toBe(true);
+    expect(await fetchLibHits()).toBe(1);
+    // The tracker beside it is still blocked.
+    expect(flags.thirdPartyLoaded).toBeUndefined();
+
+    // Turning the category off blocks the same script everywhere again.
+    const options = await openOptions(context);
+    await options
+      .getByRole('switch', { name: /Stop allowing content cdns/i })
+      .click();
+
+    await expect
+      .poll(async () =>
+        (await getDynamicRules(context)).every(
+          (rule) => rule.condition.urlFilter !== '||jsdelivr.net^',
+        ),
+      )
+      .toBe(true);
+
+    const blocked = await openSite(context, '/cdn-page');
+    expect((await readFlags(blocked)).libLoaded).toBeUndefined();
+    expect(await fetchLibHits()).toBe(1);
+  });
+
+  test('onboarding offers the categories and saves the choice', async () => {
+    await expect
+      .poll(async () => Boolean(await getBlockRule(context)))
+      .toBe(true);
+
+    const worker = await getWorker(context);
+    const extensionId = new URL(worker.url()).host;
+    const page = await context.newPage();
+    await page.goto(`chrome-extension://${extensionId}/onboarding.html`);
+
+    await expect(
+      page.getByRole('heading', { name: /block third-party scripts/i }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: /everything else stays blocked/i }),
+    ).toBeVisible();
+
+    await page
+      .getByRole('switch', { name: /Allow payment widgets/i })
+      .click();
+
+    await expect
+      .poll(async () => {
+        const stored = await worker.evaluate(async () => {
+          const { settings } = await chrome.storage.local.get('settings');
+          return settings as { categories?: Record<string, boolean> };
+        });
+        return stored?.categories?.payments ?? false;
+      })
+      .toBe(true);
+
+    await page.getByRole('button', { name: /save and finish/i }).click();
+    await expect(
+      page.getByRole('heading', {
+        name: /third-party scripts stay blocked everywhere/i,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(/may load on every site/i)).toBeVisible();
+
+    await resetPaymentsHits();
+
+    const checkout = await openSite(context, '/checkout');
+    expect((await readFlags(checkout)).stripeLoaded).toBe(true);
+    expect(await fetchPaymentsHits()).toBe(1);
   });
 
   test('allows a single script on a site, then blocks it again', async () => {
