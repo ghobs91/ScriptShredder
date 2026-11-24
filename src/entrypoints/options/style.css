@@ -536,6 +536,7 @@ body {
 
 .category-label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 7px;
   font-size: 13px;
@@ -544,6 +545,8 @@ body {
 }
 
 .category-flag {
+  flex: 0 0 auto;
+  white-space: nowrap;
   padding: 1px 6px;
   border: 1px solid color-mix(in oklab, var(--accent) 40%, transparent);
   border-radius: 999px;
@@ -603,6 +606,16 @@ body {
 @media (max-width: 560px) {
   .page {
     padding: 26px 16px 40px;
+  }
+
+  /* Safari on iOS zooms the whole page when a focused field is smaller than
+     16px, which leaves the settings page looking broken after typing. */
+  .add-form input {
+    font-size: 16px;
+  }
+
+  .category-row {
+    gap: 12px;
   }
 
   .build-tag {
