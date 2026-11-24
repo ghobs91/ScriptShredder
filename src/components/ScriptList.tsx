@@ -88,20 +88,11 @@ export function ScriptList({
             return (
               <li className="script-group" key={group.origin}>
                 <div className="script-group-header">
-                  <div className="script-copy" title={group.origin}>
-                    <span className="script-host">{group.host}</span>
-                    {group.scripts.length === 1 ? (
-                      <span className="script-path">
-                        {group.scripts[0]?.path}
-                      </span>
-                    ) : (
-                      <span className="script-path">
-                        {group.scripts.length} scripts
-                      </span>
-                    )}
-                  </div>
+                  <div className="script-row">
+                    <span className="script-host" title={group.origin}>
+                      {group.host}
+                    </span>
 
-                  <div className="script-actions">
                     <span
                       className={`script-badge ${
                         groupBlocked ? 'is-blocked' : 'is-allowed'
@@ -113,8 +104,20 @@ export function ScriptList({
                           ? 'Blocked'
                           : 'Allowed'}
                     </span>
+                  </div>
+
+                  <div className="script-row">
+                    <span
+                      className="script-path"
+                      title={group.scripts[0]?.script ?? group.origin}
+                    >
+                      {group.scripts.length === 1
+                        ? group.scripts[0]?.path
+                        : `${group.scripts.length} scripts`}
+                    </span>
+
                     {disabled || group.globalAllowed ? null : (
-                      <>
+                      <div className="script-actions">
                         <button
                           type="button"
                           className="script-toggle"
@@ -137,7 +140,7 @@ export function ScriptList({
                         >
                           Everywhere
                         </button>
-                      </>
+                      </div>
                     )}
                   </div>
                 </div>

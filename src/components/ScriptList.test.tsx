@@ -90,4 +90,30 @@ describe('ScriptList', () => {
     expect(html.match(/>Allow all</g)).toHaveLength(1);
     expect(html.match(/>Allow</g)).toBeNull();
   });
+
+  // The host used to share one flex row with the badge and both buttons, which
+  // left roughly a third of the card for it and truncated most hosts. It now has
+  // a row of its own; the path shares the second row with the buttons.
+  it('puts the host and badge on their own row above path and actions', () => {
+    const html = render(settings());
+    const rowOpen = '<div class="script-row">';
+    const firstRow = html.indexOf(rowOpen);
+    const secondRow = html.indexOf(rowOpen, firstRow + 1);
+    const headerEnd = Math.min(
+      ...[html.indexOf('<details', secondRow), html.indexOf('</li>', secondRow)].filter(
+        (index) => index !== -1,
+      ),
+    );
+
+    const hostRow = html.slice(firstRow, secondRow);
+    const pathRow = html.slice(secondRow, headerEnd);
+
+    expect(hostRow).toContain('class="script-host"');
+    expect(hostRow).toContain('script-badge');
+    expect(hostRow).not.toContain('script-toggle');
+
+    expect(pathRow).toContain('class="script-path"');
+    expect(pathRow).toContain('script-toggle');
+    expect(pathRow).not.toContain('class="script-host"');
+  });
 });
