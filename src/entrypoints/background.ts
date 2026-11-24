@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
+import { applyBadgeCount } from '../lib/badge';
 import { effectiveGlobalScriptExceptions } from '../lib/categories';
 import {
   normalizeFrameOrigin,
@@ -162,19 +163,26 @@ export default defineBackground(() => {
     await syncRules();
   }
 
-  function badgeText(count: number): string {
-    const value = Math.floor(count);
-    if (value <= 0) return '';
-    return value > 999 ? '999+' : String(value);
+  type BadgeApi = {
+    setBadgeText?: (details: { tabId?: number; text: string }) => Promise<void>;
+    getBadgeText?: (details?: { tabId?: number }) => Promise<string>;
+    setBadgeBackgroundColor?: (details: { color: string }) => Promise<void>;
+  };
+
+  // Safari ships the toolbar badge through `action` on recent versions and
+  // `browserAction` on older ones; Chromium and Firefox only have `action`.
+  function badgeApi(): BadgeApi | null {
+    const candidate =
+      browser.action ??
+      (browser as unknown as { browserAction?: BadgeApi }).browserAction;
+
+    return candidate && typeof candidate.setBadgeText === 'function'
+      ? (candidate as BadgeApi)
+      : null;
   }
 
   async function setTabBadge(tabId: number, count: number): Promise<void> {
-    if (typeof browser.action?.setBadgeText !== 'function') return;
-
-    await browser.action.setBadgeText({
-      tabId,
-      text: badgeText(count),
-    });
+    await applyBadgeCount(badgeApi(), tabId, count);
   }
 
   async function configureBadge(): Promise<void> {
@@ -195,7 +203,7 @@ export default defineBackground(() => {
     }
 
     try {
-      await browser.action?.setBadgeBackgroundColor?.({ color: '#11160f' });
+      await badgeApi()?.setBadgeBackgroundColor?.({ color: '#11160f' });
     } catch {
       // Badge colors are optional in some browsers.
     }
