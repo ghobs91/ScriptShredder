@@ -166,14 +166,13 @@ export const ALLOW_CATEGORIES: readonly AllowCategory[] = [
   {
     id: 'builders',
     label: 'Hosted site builders',
-    summary: 'Shopify, Wix, and Squarespace assets',
+    summary: 'Shopify and Squarespace assets',
     defaultEnabled: true,
     rationale:
       'Sites built on these platforms serve their own storefront and layout scripts from the platform CDN. Without them the site does not render.',
     resourceTypes: ['script', 'sub_frame'],
     hosts: [
       'https://cdn.shopify.com/',
-      'https://static.parastorage.com/',
       'https://static1.squarespace.com/',
     ],
   },

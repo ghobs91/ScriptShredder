@@ -10,6 +10,12 @@ import {
   type AllowCategoryId,
 } from '../../lib/categories';
 import {
+  BLOCKED_COMPANIES,
+  MAX_BLOCKED_HOSTS,
+  tierHosts,
+  type BlocklistTier,
+} from '../../lib/blocklist';
+import {
   globalScriptExceptionCovers,
   MAX_GLOBAL_SCRIPT_EXCEPTIONS,
   normalizeGlobalScriptInput,
@@ -51,6 +57,8 @@ export function App() {
   const stats = useStats();
   const [input, setInput] = useState('');
   const [globalInput, setGlobalInput] = useState('');
+  const [blockInput, setBlockInput] = useState('');
+  const [allowInput, setAllowInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
 
@@ -72,6 +80,169 @@ export function App() {
   const enabledCategories = ALLOW_CATEGORIES.filter(
     (category) => settings.categories[category.id],
   );
+  const blockedCompanyHosts = tierHosts(settings.blocklist.tiers);
+  const blockedNow = blockedCompanyHosts.filter(
+    (host) => !settings.blocklist.allowed.includes(host),
+  );
+
+  const toggleBlocklistTier = async (tier: BlocklistTier) => {
+    if (busy) return;
+    setMessage(null);
+
+    const next = await commit((current) => ({
+      ...current,
+      blocklist: {
+        ...current.blocklist,
+        tiers: {
+          ...current.blocklist.tiers,
+          [tier]: !current.blocklist.tiers[tier],
+        },
+      },
+    }));
+
+    if (next) {
+      setMessage({
+        tone: 'success',
+        text: next.blocklist.tiers[tier]
+          ? 'Blocking that company tier on every site. Reload open tabs to apply it.'
+          : 'No longer blocking that company tier. Reload open tabs to apply it.',
+      });
+    }
+  };
+
+  const toggleBlockNavigation = async () => {
+    if (busy) return;
+    setMessage(null);
+
+    const next = await commit((current) => ({
+      ...current,
+      blocklist: {
+        ...current.blocklist,
+        blockNavigation: !current.blocklist.blockNavigation,
+      },
+    }));
+
+    if (next) {
+      setMessage({
+        tone: 'success',
+        text: next.blocklist.blockNavigation
+          ? 'Also blocking direct navigation to those domains.'
+          : 'Direct navigation is no longer blocked.',
+      });
+    }
+  };
+
+  const allowBlockedHost = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (busy || !allowInput.trim()) return;
+
+    const host = normalizeSiteInput(allowInput.trim());
+    if (!host) {
+      setMessage({ tone: 'error', text: 'Enter a domain like wix.com.' });
+      return;
+    }
+
+    const next = await commit((current) => ({
+      ...current,
+      blocklist: {
+        ...current.blocklist,
+        hosts: current.blocklist.hosts.filter((entry) => entry !== host),
+        allowed: [...new Set([...current.blocklist.allowed, host])].sort(),
+      },
+    }));
+
+    if (next) {
+      setAllowInput('');
+      setMessage({
+        tone: 'success',
+        text: `${host} is allowed again. Reload open tabs to apply it.`,
+      });
+    }
+  };
+
+  const blockHostAgain = async (host: string) => {
+    if (busy) return;
+    setMessage(null);
+
+    const next = await commit((current) => ({
+      ...current,
+      blocklist: {
+        ...current.blocklist,
+        allowed: current.blocklist.allowed.filter((entry) => entry !== host),
+      },
+    }));
+
+    if (next) {
+      setMessage({
+        tone: 'success',
+        text: `Blocking ${host} again. Reload open tabs to apply it.`,
+      });
+    }
+  };
+
+  const blockHost = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (busy || !blockInput.trim()) return;
+
+    const host = normalizeSiteInput(blockInput.trim());
+    if (!host) {
+      setMessage({
+        tone: 'error',
+        text: 'Enter a domain like example.com.',
+      });
+      return;
+    }
+
+    if (settings.blocklist.hosts.includes(host)) {
+      setMessage({ tone: 'error', text: `${host} is already blocked.` });
+      return;
+    }
+
+    if (settings.blocklist.hosts.length >= MAX_BLOCKED_HOSTS) {
+      setMessage({
+        tone: 'error',
+        text: `You can block up to ${MAX_BLOCKED_HOSTS} extra domains.`,
+      });
+      return;
+    }
+
+    const next = await commit((current) => ({
+      ...current,
+      blocklist: {
+        ...current.blocklist,
+        hosts: [...current.blocklist.hosts, host].sort(),
+        allowed: current.blocklist.allowed.filter((entry) => entry !== host),
+      },
+    }));
+
+    if (next) {
+      setBlockInput('');
+      setMessage({
+        tone: 'success',
+        text: `Blocking ${host} on every site. Reload open tabs to apply it.`,
+      });
+    }
+  };
+
+  const unblockHost = async (host: string) => {
+    if (busy) return;
+    setMessage(null);
+
+    const next = await commit((current) => ({
+      ...current,
+      blocklist: {
+        ...current.blocklist,
+        hosts: current.blocklist.hosts.filter((entry) => entry !== host),
+      },
+    }));
+
+    if (next) {
+      setMessage({
+        tone: 'success',
+        text: `${host} is no longer blocked. Reload open tabs to apply it.`,
+      });
+    }
+  };
 
   const openOnboarding = () => {
     void browser.tabs.create({
@@ -525,6 +696,168 @@ export function App() {
             );
           })}
         </ul>
+      </section>
+
+      <section className="card">
+        <div className="row">
+          <div className="row-copy">
+            <h3>
+              Blocked companies
+              <span className="count-badge">{blockedNow.length}</span>
+            </h3>
+            <p className="note">
+              Domains from these companies are blocked on every site, in every
+              request type, and on paused sites. A block here outranks every
+              allow rule, including the categories above.
+            </p>
+          </div>
+        </div>
+
+        <ul className="category-list">
+          {(
+            [
+              [
+                'headquarters',
+                'Headquartered in Israel',
+                'Companies whose head office is in Israel.',
+              ],
+              [
+                'founded',
+                'Founded in Israel, based elsewhere',
+                'Companies founded in Israel whose legal home is now another country.',
+              ],
+            ] as const
+          ).map(([tier, label, summary]) => {
+            const companies = BLOCKED_COMPANIES.filter(
+              (company) => company.tier === tier,
+            );
+            const hosts = companies.flatMap((company) => company.hosts);
+            const checked = settings.blocklist.tiers[tier];
+
+            return (
+              <li className="category-row" key={tier}>
+                <div className="category-copy">
+                  <span className="category-label">{label}</span>
+                  <span className="category-summary">{summary}</span>
+                  <details className="category-hosts">
+                    <summary>
+                      {companies.length} companies, {hosts.length} domains{' '}
+                      {checked ? 'blocked' : 'not blocked'}
+                    </summary>
+                    <ul className="host-list">
+                      {companies.map((company) => (
+                        <li key={company.id}>
+                          <strong>{company.name}</strong>{' '}
+                          <span className="mono">
+                            {company.hosts.join(', ')}
+                          </span>
+                          <br />
+                          <span className="note">{company.basis}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                </div>
+                <Toggle
+                  checked={checked}
+                  onChange={() => void toggleBlocklistTier(tier)}
+                  disabled={busy}
+                  label={`${checked ? 'Stop blocking' : 'Block'} ${label.toLowerCase()} on every site`}
+                />
+              </li>
+            );
+          })}
+        </ul>
+
+        {settings.blocklist.allowed.length ? (
+          <>
+            <h4 className="subheading">Allowed again</h4>
+            <ul className="site-list">
+              {settings.blocklist.allowed.map((host) => (
+                <li key={host}>
+                  <span className="mono site-name">{host}</span>
+                  <button
+                    type="button"
+                    className="remove"
+                    onClick={() => void blockHostAgain(host)}
+                    disabled={busy}
+                    aria-label={`Block ${host} again`}
+                    title="Block this domain again"
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+
+        {settings.blocklist.hosts.length ? (
+          <>
+            <h4 className="subheading">Your own domains</h4>
+            <ul className="site-list">
+              {settings.blocklist.hosts.map((host) => (
+                <li key={host}>
+                  <span className="mono site-name">{host}</span>
+                  <button
+                    type="button"
+                    className="remove"
+                    onClick={() => void unblockHost(host)}
+                    disabled={busy}
+                    aria-label={`Stop blocking ${host}`}
+                    title="Stop blocking this domain"
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+
+        <form className="add-form" onSubmit={(event) => void blockHost(event)}>
+          <input
+            type="text"
+            value={blockInput}
+            onChange={(event) => setBlockInput(event.target.value)}
+            placeholder="example.com"
+            spellCheck={false}
+            aria-label="Domain to block on every site"
+          />
+          <button type="submit" disabled={busy}>
+            Block everywhere
+          </button>
+        </form>
+
+        <form className="add-form" onSubmit={(event) => void allowBlockedHost(event)}>
+          <input
+            type="text"
+            value={allowInput}
+            onChange={(event) => setAllowInput(event.target.value)}
+            placeholder="wix.com"
+            spellCheck={false}
+            aria-label="Blocked domain to allow again"
+          />
+          <button type="submit" className="secondary" disabled={busy}>
+            Allow again
+          </button>
+        </form>
+
+        <div className="category-row hardening-row">
+          <div className="category-copy">
+            <span className="category-label">Also block direct navigation</span>
+            <span className="category-summary">
+              Typing or clicking a blocked domain shows the browser’s
+              blocked-page error instead of loading it.
+            </span>
+          </div>
+          <Toggle
+            checked={settings.blocklist.blockNavigation}
+            onChange={() => void toggleBlockNavigation()}
+            disabled={busy}
+            label="Also block direct navigation to blocked domains"
+          />
+        </div>
       </section>
 
       <section className="card">

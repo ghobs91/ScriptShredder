@@ -1,4 +1,8 @@
 import type { Browser } from 'wxt/browser';
+import {
+  blockedHosts,
+  blocklistRuleFilter,
+} from './blocklist';
 import { globalAllowEntries } from './categories';
 import { globalScriptRuleFilter } from './globalScripts';
 import type { Settings } from './settings';
@@ -16,6 +20,7 @@ export const GPC_RULE_ID = 4003;
 export const TRACKING_PARAM_RULE_ID_BASE = 5000;
 export const TRACKING_PARAM_CHUNK_SIZE = 8;
 export const ALLOW_GLOBAL_SCRIPT_RULE_ID_BASE = 6000;
+export const BLOCKED_COMPANY_RULE_ID_BASE = 7000;
 
 const SUBRESOURCE_TYPES: `${Browser.declarativeNetRequest.ResourceType}`[] = [
   'sub_frame',
@@ -78,8 +83,10 @@ function escapeRegex(value: string): string {
  *    a specific site initiates it.
  * 4. For header hardening, remove Referer/Client Hints and set Sec-GPC.
  *
- * Priorities: block 1, paused site 2, explicit exception 3. Header rules use
- * priority 1 so a paused site's allowAllRequests rule suppresses them.
+ * Priorities: block 1, paused site 2, explicit exception 3, blocklist 5. Header
+ * rules use priority 1 so a paused site's allowAllRequests rule suppresses them.
+ * The blocklist sits above every allow rule, so a blocked company stays blocked
+ * on a paused site and inside an enabled allow category.
  */
 export function buildDynamicRules(
   settings: Settings,
@@ -160,6 +167,25 @@ export function buildDynamicRules(
         urlFilter,
         resourceTypes:
           entry.resourceTypes as `${Browser.declarativeNetRequest.ResourceType}`[],
+      },
+    });
+  }
+
+  const companies = blockedHosts(settings.blocklist);
+  const companyTypes = settings.blocklist.blockNavigation
+    ? ALL_TYPES
+    : SUBRESOURCE_TYPES;
+
+  for (const [index, host] of companies.entries()) {
+    rules.push({
+      id: BLOCKED_COMPANY_RULE_ID_BASE + index,
+      priority: 5,
+      action: { type: 'block' },
+      condition: {
+        // Applies to first- and third-party requests alike: a blocked company
+        // stays blocked even when its own site serves the request.
+        urlFilter: blocklistRuleFilter(host),
+        resourceTypes: companyTypes,
       },
     });
   }

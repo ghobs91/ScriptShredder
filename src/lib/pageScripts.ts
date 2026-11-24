@@ -1,3 +1,4 @@
+import { isBlocklistedHost } from './blocklist';
 import { normalizeScriptUrl, siteFromUrl } from './domain';
 import {
   hasGlobalScriptException,
@@ -61,7 +62,18 @@ export function isScriptBlocked(
   pageSite: string,
   script: string,
 ): boolean {
-  if (!settings.enabled || isSitePaused(settings, pageSite)) return false;
+  if (!settings.enabled) return false;
+
+  // A blocked company outranks every allow rule, including a paused site.
+  try {
+    if (isBlocklistedHost(settings.blocklist, new URL(script).hostname)) {
+      return true;
+    }
+  } catch {
+    // Unparseable URLs fall through to the normal rules.
+  }
+
+  if (isSitePaused(settings, pageSite)) return false;
   return (
     !hasScriptException(settings, pageSite, script) &&
     !hasGlobalScriptException(settings, script)
@@ -87,7 +99,9 @@ export function describePageScripts(
         origin,
         blocked: isScriptBlocked(settings, pageSite, script),
         originAllowed: hasScriptException(settings, pageSite, origin),
-        globalAllowed: hasGlobalScriptException(settings, script),
+        globalAllowed:
+          hasGlobalScriptException(settings, script) &&
+          !isBlocklistedHost(settings.blocklist, url.hostname),
       };
     })
     .sort(

@@ -126,9 +126,9 @@ describe('allow categories', () => {
         // Maps.
         'https://maps.googleapis.com/',
         'https://maps.gstatic.com/',
-        // Hosted site builders.
+        // Hosted site builders. Wix and its parastorage CDN are not allowed:
+        // they are on the blocklist instead.
         'https://cdn.shopify.com/',
-        'https://static.parastorage.com/',
         'https://static1.squarespace.com/',
       ].sort(),
     );

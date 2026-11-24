@@ -18,6 +18,7 @@ type Flags = {
   stripeLoaded?: boolean;
   paymentsOrigin?: string;
   libLoaded?: boolean;
+  wixLoaded?: boolean;
 };
 
 type BlockedStats = {
@@ -51,6 +52,9 @@ async function readFlags(page: Page): Promise<Flags> {
     paymentsOrigin: (window as unknown as Record<string, unknown>)
       .paymentsOrigin as string | undefined,
     libLoaded: (window as unknown as Record<string, unknown>).libLoaded as
+      | boolean
+      | undefined,
+    wixLoaded: (window as unknown as Record<string, unknown>).wixLoaded as
       | boolean
       | undefined,
   }));
@@ -194,6 +198,16 @@ async function resetLibHits(): Promise<void> {
   await fetch('http://127.0.0.1:4173/reset-lib-hits');
 }
 
+async function fetchWixHits(): Promise<number> {
+  const response = await fetch('http://127.0.0.1:4173/wix-hits.json');
+  const body = (await response.json()) as { hits: number };
+  return body.hits;
+}
+
+async function resetWixHits(): Promise<void> {
+  await fetch('http://127.0.0.1:4173/reset-wix-hits');
+}
+
 async function fetchPageUrl(): Promise<{ url: string | null }> {
   const response = await fetch('http://127.0.0.1:4173/page-url.json');
   return (await response.json()) as { url: string | null };
@@ -214,7 +228,7 @@ test.describe('third-party script blocking', () => {
         `--disable-extensions-except=${extensionPath}`,
         `--load-extension=${extensionPath}`,
         '--ignore-certificate-errors',
-        '--host-resolver-rules=MAP site.test 127.0.0.1, MAP api.site.test 127.0.0.1, MAP cdn.test 127.0.0.1, MAP widget.test 127.0.0.1, MAP shop.test 127.0.0.1, MAP js.stripe.com 127.0.0.1, MAP jsdelivr.net 127.0.0.1',
+        '--host-resolver-rules=MAP site.test 127.0.0.1, MAP api.site.test 127.0.0.1, MAP cdn.test 127.0.0.1, MAP widget.test 127.0.0.1, MAP shop.test 127.0.0.1, MAP js.stripe.com 127.0.0.1, MAP jsdelivr.net 127.0.0.1, MAP wixstatic.com 127.0.0.1',
       ],
     });
   });
@@ -476,6 +490,78 @@ test.describe('third-party script blocking', () => {
     const blocked = await openSite(context, '/cdn-page');
     expect((await readFlags(blocked)).libLoaded).toBeUndefined();
     expect(await fetchLibHits()).toBe(1);
+  });
+
+  test('blocks company domains everywhere, above every allow rule', async () => {
+    await expect
+      .poll(async () => Boolean(await getBlockRule(context)))
+      .toBe(true);
+    await resetWixHits();
+
+    const rules = await getDynamicRules(context);
+    const wixRule = rules.find(
+      (rule) => rule.condition.urlFilter === '||wixstatic.com^',
+    );
+
+    // Shipped on by default, blocking every request type except navigation.
+    expect(wixRule?.action.type).toBe('block');
+    expect(wixRule?.priority).toBe(5);
+    expect(wixRule?.condition.resourceTypes).not.toContain('main_frame');
+    // Wix is gone from the allowlist, not merely outranked.
+    expect(
+      rules.some((rule) => rule.condition.urlFilter === '||static.parastorage.com^'),
+    ).toBe(false);
+
+    const page = await openSite(context, '/company-page');
+    expect((await readFlags(page)).wixLoaded).toBeUndefined();
+    expect(await fetchWixHits()).toBe(0);
+
+    // A paused site allows everything else, but not a blocked company.
+    const options = await openOptions(context);
+    await options.getByLabel('Site to pause').fill('site.test');
+    await options.getByRole('button', { name: 'Pause site' }).click();
+    await expect(options.getByText(/Paused on site\.test\./)).toBeVisible();
+
+    const paused = await openSite(context, '/company-page');
+    const pausedFlags = await readFlags(paused);
+
+    expect(pausedFlags.thirdPartyLoaded).toBe(true);
+    expect(pausedFlags.wixLoaded).toBeUndefined();
+    expect(await fetchWixHits()).toBe(0);
+  });
+
+  test('turning the company tier off lets those scripts load again', async () => {
+    await expect
+      .poll(async () => Boolean(await getBlockRule(context)))
+      .toBe(true);
+    await resetWixHits();
+
+    // Pause the site first: pausing allows every other third-party script, so
+    // the blocklist is the only thing that can still keep this one out.
+    const options = await openOptions(context);
+    await options.getByLabel('Site to pause').fill('site.test');
+    await options.getByRole('button', { name: 'Pause site' }).click();
+    await expect(options.getByText(/Paused on site\.test\./)).toBeVisible();
+
+    const before = await readFlags(await openSite(context, '/company-page'));
+    expect(before.thirdPartyLoaded).toBe(true);
+    expect(before.wixLoaded).toBeUndefined();
+
+    await options
+      .getByRole('switch', { name: /Stop blocking headquartered in israel/i })
+      .click();
+
+    await expect
+      .poll(async () =>
+        (await getDynamicRules(context)).every(
+          (rule) => rule.condition.urlFilter !== '||wixstatic.com^',
+        ),
+      )
+      .toBe(true);
+
+    const page = await openSite(context, '/company-page');
+    expect((await readFlags(page)).wixLoaded).toBe(true);
+    expect(await fetchWixHits()).toBe(1);
   });
 
   test('onboarding offers the categories and saves the choice', async () => {

@@ -13,6 +13,12 @@ import {
   type CategorySettings,
 } from './categories';
 import {
+  DEFAULT_BLOCKLIST,
+  MAX_BLOCKED_HOSTS,
+  type BlocklistSettings,
+  type BlocklistTier,
+} from './blocklist';
+import {
   globalScriptExceptionCovers,
   MAX_GLOBAL_SCRIPT_EXCEPTIONS,
   normalizeGlobalScriptInput,
@@ -73,6 +79,8 @@ export type Settings = {
   globalScriptExceptions: string[];
   /** Opt-in categories that add their hosts to the global allowlist. */
   categories: CategorySettings;
+  /** Companies and domains blocked on every site. */
+  blocklist: BlocklistSettings;
   /** True once the first-run onboarding choices have been saved. */
   onboarded: boolean;
   hardening: HardeningSettings;
@@ -85,6 +93,12 @@ export const DEFAULT_SETTINGS: Settings = {
   iframeExceptions: [],
   globalScriptExceptions: [],
   categories: { ...DEFAULT_CATEGORY_SETTINGS },
+  blocklist: {
+    ...DEFAULT_BLOCKLIST,
+    tiers: { ...DEFAULT_BLOCKLIST.tiers },
+    hosts: [],
+    allowed: [],
+  },
   onboarded: false,
   hardening: DEFAULT_HARDENING,
 };
@@ -106,6 +120,50 @@ export function normalizeHardening(value: unknown): HardeningSettings {
   return next;
 }
 
+export function normalizeBlocklist(value: unknown): BlocklistSettings {
+  const record =
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+
+  const rawTiers =
+    record.tiers && typeof record.tiers === 'object' && !Array.isArray(record.tiers)
+      ? (record.tiers as Record<string, unknown>)
+      : {};
+
+  const tiers = { ...DEFAULT_BLOCKLIST.tiers };
+  for (const tier of Object.keys(DEFAULT_BLOCKLIST.tiers) as BlocklistTier[]) {
+    if (typeof rawTiers[tier] === 'boolean') {
+      tiers[tier] = rawTiers[tier] as boolean;
+    }
+  }
+
+  const domains = (input: unknown): string[] => {
+    const list = Array.isArray(input) ? input : [];
+    return [
+      ...new Set(
+        list.flatMap((entry): string[] => {
+          if (typeof entry !== 'string') return [];
+          const site = siteFromHostname(entry) ?? normalizeSiteInput(entry);
+          return site ? [site] : [];
+        }),
+      ),
+    ]
+      .sort()
+      .slice(0, MAX_BLOCKED_HOSTS);
+  };
+
+  return {
+    tiers,
+    hosts: domains(record.hosts),
+    allowed: domains(record.allowed),
+    blockNavigation:
+      typeof record.blockNavigation === 'boolean'
+        ? record.blockNavigation
+        : DEFAULT_BLOCKLIST.blockNavigation,
+  };
+}
+
 export function normalizeSettings(value: unknown): Settings {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return {
@@ -115,6 +173,7 @@ export function normalizeSettings(value: unknown): Settings {
       iframeExceptions: [],
       globalScriptExceptions: [],
       categories: { ...DEFAULT_CATEGORY_SETTINGS },
+      blocklist: normalizeBlocklist(undefined),
       onboarded: false,
       hardening: normalizeHardening(undefined),
     };
@@ -215,6 +274,7 @@ export function normalizeSettings(value: unknown): Settings {
       MAX_GLOBAL_SCRIPT_EXCEPTIONS,
     ),
     categories: normalizeCategorySettings(record.categories),
+    blocklist: normalizeBlocklist(record.blocklist),
     onboarded:
       typeof record.onboarded === 'boolean' ? record.onboarded : false,
     hardening: normalizeHardening(record.hardening),

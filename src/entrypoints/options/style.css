@@ -5,6 +5,10 @@ body {
 
 .page {
   display: grid;
+  /* Without minmax(0, 1fr) the single column is sized from the widest
+     intrinsic child (the add forms), which pushed the page 1px past the
+     viewport on phones. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   width: min(100%, 720px);
   margin: 0 auto;
@@ -142,6 +146,19 @@ body {
   border-top: 1px solid var(--line);
 }
 
+.subheading {
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.subheading + .site-list {
+  margin-top: 6px;
+}
+
 .hardening-row {
   display: flex;
   align-items: center;
@@ -252,6 +269,13 @@ body {
 
 .add-form button:hover:not(:disabled) {
   opacity: 0.86;
+}
+
+/* The second form in a card only undoes something, so it stays quiet. */
+.add-form button.secondary {
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--ink);
 }
 
 .add-form button:disabled {

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { describePageScripts, type PageScript } from '../lib/pageScripts';
+import { DEFAULT_BLOCKLIST } from '../lib/blocklist';
 import { DEFAULT_CATEGORY_SETTINGS } from '../lib/categories';
 import { DEFAULT_HARDENING, type Settings } from '../lib/settings';
 import { ScriptList } from './ScriptList';
@@ -20,6 +21,7 @@ function settings(patch: Partial<Settings> = {}): Settings {
     iframeExceptions: [],
     globalScriptExceptions: [],
     categories: { ...DEFAULT_CATEGORY_SETTINGS },
+  blocklist: { ...DEFAULT_BLOCKLIST, tiers: { ...DEFAULT_BLOCKLIST.tiers }, hosts: [], allowed: [] },
     onboarded: false,
     hardening: { ...DEFAULT_HARDENING },
     ...patch,

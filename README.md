@@ -36,7 +36,7 @@ Every category is a switch. The first run opens a setup page listing all six, an
 | Captchas and bot challenges | Yes | `challenges.cloudflare.com`, `hcaptcha.com`, `www.google.com/recaptcha/`, `www.gstatic.com/recaptcha/`, `recaptcha.net` |
 | Content CDNs | Yes | `cloudfront.net`, `jsdelivr.net`, `cdnjs.cloudflare.com`, `unpkg.com`, `esm.sh`, `cdn.skypack.dev`, `ajax.googleapis.com`, `code.jquery.com`, `stackpath.bootstrapcdn.com`, `cdn.tailwindcss.com`, `cdn.ampproject.org` |
 | Maps | Yes | `maps.googleapis.com`, `maps.gstatic.com` |
-| Hosted site builders | Yes | `cdn.shopify.com`, `static.parastorage.com`, `static1.squarespace.com` |
+| Hosted site builders | Yes | `cdn.shopify.com`, `static1.squarespace.com` |
 
 Every entry covers `script` and third-party `sub_frame` requests, so both the widget script and its hosted frame load. Turning a category on adds exactly those hosts; turning it off removes them everywhere. Analytics, tag managers, ad networks, social SDKs, and identity domains stay blocked whether or not a category is on.
 
@@ -47,6 +47,21 @@ An origin entry (host plus `/`) covers the host, its subdomains, and every path.
 `cloudfront.net` and `jsdelivr.net` are generic CDNs, so a tracker hosted on them would also be allowed. They are included because they commonly serve site content and break pages when blocked; turn the **Content CDNs** category off if you prefer strict blocking.
 
 Deliberately excluded from every category: `googletagmanager.com`, `google-analytics.com`, `doubleclick.net`, `connect.facebook.net`, `static.cloudflareinsights.com`, `cdn.segment.com`, `cdn.mxpnl.com`, `static.hotjar.com`, `cdn.onesignal.com`, and similar advertising, analytics, session-replay, and push-notification hosts. Settings also holds your own extra always-allowed hosts, which are added on top of the enabled categories.
+
+## Blocked companies
+
+Settings has a **Blocked companies** card. It blocklists whole companies by domain, ahead of every allow rule:
+
+- **Headquartered in Israel** — on by default, 17 companies / 21 domains.
+- **Founded in Israel, based elsewhere** — off by default, 12 companies / 12 domains.
+
+Each entry names the company, its domains, and the reason it is listed (head office location, or founded in Israel with its legal home elsewhere), so the list can be audited. The list lives in [`src/lib/blocklist.ts`](src/lib/blocklist.ts).
+
+A block rule matches every resource type except top-level navigation, first-party requests included, and it carries priority 5 — above every allow rule: an enabled allow category (3), a paused site (2), and the ordinary third-party block (1). Turning a category on therefore cannot re-enable a blocklisted domain, and pausing a site does not unblock one. `||wixstatic.com^` blocks a Wix site's own assets on that Wix site.
+
+If you need one of those domains, add it under **Allow again** for that host; the rest of the company stays blocked. **Block everywhere** adds your own domains to the same list, and **Also block direct navigation** makes typing or clicking a blocked domain show the browser's blocked-page error instead of loading the page.
+
+The user-visible consequence worth stating plainly: an enabled-on-default tier blocks these companies' scripts on every site, including their own sites, and the domains are also removed from the allow categories. Wix is not in any allow category.
 
 ## Browser support
 
@@ -97,7 +112,7 @@ The first end-to-end run needs a Playwright browser:
 npx playwright install chromium
 ```
 
-The e2e server maps `site.test`, `api.site.test`, `cdn.test`, `widget.test`, `shop.test`, and `js.stripe.com` to `127.0.0.1` inside Chromium, and serves `js.stripe.com` over TLS because Chromium refuses plain HTTP for that HSTS-preloaded host. It verifies that:
+The e2e server maps `site.test`, `api.site.test`, `cdn.test`, `widget.test`, `shop.test`, `wixstatic.com`, and `js.stripe.com` to `127.0.0.1` inside Chromium, and serves `js.stripe.com` over TLS because Chromium refuses plain HTTP for that HSTS-preloaded host. It verifies that:
 
 1. A script from `cdn.test` is blocked on `site.test`.
 2. The toolbar badge matches the page's blocked/modified action list.
@@ -118,6 +133,8 @@ The e2e server maps `site.test`, `api.site.test`, `cdn.test`, `widget.test`, `sh
 17. Third-party speculation links and `ping`/`attributionsrc` attributes are removed.
 18. A third-party iframe loads only after clicking its placeholder, and the embed exception can be removed.
 19. `Sec-GPC` is sent and toggling Referer removal removes the header from third-party requests.
+20. A blocklisted company's script never reaches its server on any site, and stays blocked after that site is paused.
+21. Turning the blocked-companies tier off removes that rule and lets the script load again.
 
 ## How it works
 
@@ -277,6 +294,7 @@ src/
     onboarding/          # First-run choice of allow categories (React)
   lib/
     domain.ts            # URL -> registrable domain and URL/origin normalization
+    blocklist.ts         # Blocked companies, their domains, tiers, and user allow-again list
     categories.ts        # "Allow everywhere" categories, their hosts, and which ship on
     globalScripts.ts     # Always-allowed host matching and declarativeNetRequest filters
     pageScripts.ts       # Third-party classification and blocked-script filtering

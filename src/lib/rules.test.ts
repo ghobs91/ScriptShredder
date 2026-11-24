@@ -4,6 +4,7 @@ import {
   ALLOW_IFRAME_RULE_ID_BASE,
   ALLOW_RULE_ID_BASE,
   ALLOW_SCRIPT_RULE_ID_BASE,
+  BLOCKED_COMPANY_RULE_ID_BASE,
   BLOCK_RULE_ID,
   FINGERPRINT_HEADERS_RULE_ID,
   GPC_RULE_ID,
@@ -13,6 +14,7 @@ import {
   buildDynamicRules,
 } from './rules';
 import { DEFAULT_HARDENING, type Settings } from './settings';
+import { BLOCKED_COMPANIES, type BlocklistSettings } from './blocklist';
 import { ALLOW_CATEGORIES } from './categories';
 
 /** Every allow category off, so rule counts stay about the host list under test. */
@@ -25,6 +27,13 @@ const NO_CATEGORIES = {
   builders: false,
 };
 
+const NO_BLOCKLIST: BlocklistSettings = {
+  tiers: { headquarters: false, founded: false },
+  hosts: [],
+  allowed: [],
+  blockNavigation: false,
+};
+
 const base: Settings = {
   enabled: true,
   pausedSites: [],
@@ -32,6 +41,7 @@ const base: Settings = {
   iframeExceptions: [],
   globalScriptExceptions: [],
   categories: { ...NO_CATEGORIES },
+  blocklist: { ...NO_BLOCKLIST },
   onboarded: false,
   hardening: { ...DEFAULT_HARDENING },
 };
@@ -176,7 +186,9 @@ describe('buildDynamicRules', () => {
       categories: { ...NO_CATEGORIES, payments: true },
     });
     const globalRules = rules.filter(
-      (rule) => rule.id >= ALLOW_GLOBAL_SCRIPT_RULE_ID_BASE,
+      (rule) =>
+        rule.id >= ALLOW_GLOBAL_SCRIPT_RULE_ID_BASE &&
+        rule.id < BLOCKED_COMPANY_RULE_ID_BASE,
     );
 
     expect(globalRules).toHaveLength(
@@ -205,8 +217,80 @@ describe('buildDynamicRules', () => {
     const rules = buildDynamicRules(base);
 
     expect(
-      rules.some((rule) => rule.id >= ALLOW_GLOBAL_SCRIPT_RULE_ID_BASE),
+      rules.some(
+        (rule) =>
+          rule.id >= ALLOW_GLOBAL_SCRIPT_RULE_ID_BASE &&
+          rule.id < BLOCKED_COMPANY_RULE_ID_BASE,
+      ),
     ).toBe(false);
+  });
+
+  it('blocks company domains above every allow rule', () => {
+    const rules = buildDynamicRules({
+      ...base,
+      categories: { ...NO_CATEGORIES, builders: true },
+      pausedSites: ['wix.com'],
+      blocklist: {
+        ...NO_BLOCKLIST,
+        tiers: { headquarters: true, founded: false },
+      },
+    });
+
+    const companyRules = rules.filter(
+      (rule) => rule.id >= BLOCKED_COMPANY_RULE_ID_BASE,
+    );
+    const wix = companyRules.find(
+      (rule) => rule.condition.urlFilter === '||wix.com^',
+    );
+
+    expect(wix?.action.type).toBe('block');
+    expect(wix?.priority).toBeGreaterThan(3);
+    expect(wix?.condition.initiatorDomains).toBeUndefined();
+    expect(wix?.condition.domainType).toBeUndefined();
+    expect(wix?.condition.resourceTypes).not.toContain('main_frame');
+    expect(companyRules).toHaveLength(
+      new Set(
+        BLOCKED_COMPANIES.filter((c) => c.tier === 'headquarters').flatMap(
+          (c) => c.hosts,
+        ),
+      ).size,
+    );
+  });
+
+  it('can also block direct navigation to company domains', () => {
+    const rules = buildDynamicRules({
+      ...base,
+      blocklist: {
+        ...NO_BLOCKLIST,
+        tiers: { headquarters: false, founded: false },
+        hosts: ['example.com'],
+        blockNavigation: true,
+      },
+    });
+
+    const rule = rules.find(
+      (r) => r.condition.urlFilter === '||example.com^',
+    );
+
+    expect(rule?.condition.resourceTypes).toContain('main_frame');
+  });
+
+  it('skips the blocklist when the user allows a domain again', () => {
+    const rules = buildDynamicRules({
+      ...base,
+      blocklist: {
+        ...NO_BLOCKLIST,
+        tiers: { headquarters: true, founded: false },
+        allowed: ['wix.com'],
+      },
+    });
+
+    expect(
+      rules.some((rule) => rule.condition.urlFilter === '||wix.com^'),
+    ).toBe(false);
+    expect(
+      rules.some((rule) => rule.condition.urlFilter === '||parastorage.com^'),
+    ).toBe(true);
   });
 
   it('adds an allow rule per iframe exception', () => {

@@ -60,6 +60,15 @@ const checkoutPage = `<!doctype html>
   </body>
 </html>`;
 
+const companyPage = `<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Blocked company</title></head>
+  <body>
+    <script src="http://wixstatic.com:${PORT}/wix-lib.js"></script>
+    <script src="http://cdn.test:${PORT}/tracker.js"></script>
+  </body>
+</html>`;
+
 const cdnPage = `<!doctype html>
 <html lang="en">
   <head><meta charset="utf-8" /><title>CDN libraries</title></head>
@@ -84,6 +93,7 @@ let lastImageHeaders = null;
 let lastPageUrl = null;
 let paymentsHits = 0;
 let libHits = 0;
+let wixHits = 0;
 
 function selectedHeaders(headers) {
   return {
@@ -121,6 +131,32 @@ const server = createServer((request, response) => {
   if (url.pathname === '/checkout') {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     response.end(checkoutPage);
+    return;
+  }
+
+  if (url.pathname === '/company-page') {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(companyPage);
+    return;
+  }
+
+  if (url.pathname === '/wix-lib.js') {
+    wixHits += 1;
+    response.writeHead(200, { 'content-type': 'text/javascript' });
+    response.end('window.wixLoaded = true;');
+    return;
+  }
+
+  if (url.pathname === '/wix-hits.json') {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ hits: wixHits }));
+    return;
+  }
+
+  if (url.pathname === '/reset-wix-hits') {
+    wixHits = 0;
+    response.writeHead(204);
+    response.end();
     return;
   }
 
