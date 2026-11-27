@@ -642,8 +642,8 @@ export function App() {
             <p className="note">
               Each category adds a fixed list of hosts to the always-allowed
               list on every site. Anything not in an enabled category stays
-              blocked. The recommended categories ship on; payment and sign-in
-              widgets ship off.
+              blocked. The recommended categories ship on; payment, sign-in,
+              and generic file CDNs ship off.
             </p>
           </div>
           <button
@@ -1260,7 +1260,7 @@ export function App() {
           </li>
           <li>
             <strong>Trusted content hosts work everywhere.</strong> The
-            always-allowed list covers content CDNs, captcha providers, and
+            always-allowed list covers library CDNs, captcha providers, and
             hosted site builders. Those hosts load on every site, including
             their embeds, so captchas and common libraries keep working. Use
             Everywhere in the popup to add a host, or manage the list above.

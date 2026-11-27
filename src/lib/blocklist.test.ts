@@ -91,6 +91,7 @@ describe('blocked companies', () => {
         auth: true,
         challenges: true,
         cdn: true,
+        filecdn: true,
         maps: true,
         builders: true,
       }).map((host) => new URL(host).hostname.replace(/^www\./, '')),

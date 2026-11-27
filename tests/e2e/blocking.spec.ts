@@ -19,6 +19,7 @@ type Flags = {
   paymentsOrigin?: string;
   libLoaded?: boolean;
   wixLoaded?: boolean;
+  shieldLoaded?: boolean;
 };
 
 type BlockedStats = {
@@ -55,6 +56,9 @@ async function readFlags(page: Page): Promise<Flags> {
       | boolean
       | undefined,
     wixLoaded: (window as unknown as Record<string, unknown>).wixLoaded as
+      | boolean
+      | undefined,
+    shieldLoaded: (window as unknown as Record<string, unknown>).shieldLoaded as
       | boolean
       | undefined,
   }));
@@ -198,6 +202,16 @@ async function resetLibHits(): Promise<void> {
   await fetch('http://127.0.0.1:4173/reset-lib-hits');
 }
 
+async function fetchShieldHits(): Promise<number> {
+  const response = await fetch('http://127.0.0.1:4173/shield-hits.json');
+  const body = (await response.json()) as { hits: number };
+  return body.hits;
+}
+
+async function resetShieldHits(): Promise<void> {
+  await fetch('http://127.0.0.1:4173/reset-shield-hits');
+}
+
 async function fetchWixHits(): Promise<number> {
   const response = await fetch('http://127.0.0.1:4173/wix-hits.json');
   const body = (await response.json()) as { hits: number };
@@ -228,7 +242,7 @@ test.describe('third-party script blocking', () => {
         `--disable-extensions-except=${extensionPath}`,
         `--load-extension=${extensionPath}`,
         '--ignore-certificate-errors',
-        '--host-resolver-rules=MAP site.test 127.0.0.1, MAP api.site.test 127.0.0.1, MAP cdn.test 127.0.0.1, MAP widget.test 127.0.0.1, MAP shop.test 127.0.0.1, MAP js.stripe.com 127.0.0.1, MAP jsdelivr.net 127.0.0.1, MAP wixstatic.com 127.0.0.1',
+        '--host-resolver-rules=MAP site.test 127.0.0.1, MAP api.site.test 127.0.0.1, MAP cdn.test 127.0.0.1, MAP widget.test 127.0.0.1, MAP shop.test 127.0.0.1, MAP js.stripe.com 127.0.0.1, MAP jsdelivr.net 127.0.0.1, MAP wixstatic.com 127.0.0.1, MAP cdnjs.cloudflare.com 127.0.0.1',
       ],
     });
   });
@@ -453,12 +467,14 @@ test.describe('third-party script blocking', () => {
     const allowFilters = await allowFiltersOf();
 
     expect(allowFilters).toContain('||challenges.cloudflare.com^');
-    expect(allowFilters).toContain('||jsdelivr.net^');
+    expect(allowFilters).toContain('||cdnjs.cloudflare.com^');
     expect(allowFilters).toContain('||cdn.shopify.com^');
-    // Widget categories stay blocked, as do the trackers this extension exists
-    // to stop.
+    // Widget categories stay blocked, as do generic file CDNs and the
+    // trackers this extension exists to stop.
     expect(allowFilters).not.toContain('||js.stripe.com^');
     expect(allowFilters).not.toContain('||cdn.auth0.com^');
+    expect(allowFilters).not.toContain('||jsdelivr.net^');
+    expect(allowFilters).not.toContain('||cloudfront.net^');
     expect(allowFilters).not.toContain('||www.googletagmanager.com^');
 
     await resetLibHits();
@@ -476,13 +492,13 @@ test.describe('third-party script blocking', () => {
     // Turning the category off blocks the same script everywhere again.
     const options = await openOptions(context);
     await options
-      .getByRole('switch', { name: /Stop allowing content cdns/i })
+      .getByRole('switch', { name: /Stop allowing library cdns/i })
       .click();
 
     await expect
       .poll(async () =>
         (await getDynamicRules(context)).every(
-          (rule) => rule.condition.urlFilter !== '||jsdelivr.net^',
+          (rule) => rule.condition.urlFilter !== '||cdnjs.cloudflare.com^',
         ),
       )
       .toBe(true);
@@ -490,6 +506,44 @@ test.describe('third-party script blocking', () => {
     const blocked = await openSite(context, '/cdn-page');
     expect((await readFlags(blocked)).libLoaded).toBeUndefined();
     expect(await fetchLibHits()).toBe(1);
+  });
+
+  test('keeps an anti-adblock bundle on jsDelivr blocked by default', async () => {
+    // jsDelivr mirrors arbitrary GitHub repositories, so allowing the host
+    // would also allow bundles like this one.
+    await expect
+      .poll(async () => Boolean(await getBlockRule(context)))
+      .toBe(true);
+    await resetShieldHits();
+
+    expect(
+      (await getDynamicRules(context)).some(
+        (rule) => rule.condition.urlFilter === '||jsdelivr.net^',
+      ),
+    ).toBe(false);
+
+    const page = await openSite(context, '/shield-page');
+
+    expect((await readFlags(page)).shieldLoaded).toBeUndefined();
+    expect(await fetchShieldHits()).toBe(0);
+
+    // Opting into generic file CDNs is the user's call, and then it loads.
+    const options = await openOptions(context);
+    await options
+      .getByRole('switch', { name: /Allow generic file cdns on every site/i })
+      .click();
+
+    await expect
+      .poll(async () =>
+        (await getDynamicRules(context)).some(
+          (rule) => rule.condition.urlFilter === '||jsdelivr.net^',
+        ),
+      )
+      .toBe(true);
+
+    const allowed = await openSite(context, '/shield-page');
+    expect((await readFlags(allowed)).shieldLoaded).toBe(true);
+    expect(await fetchShieldHits()).toBe(1);
   });
 
   test('blocks company domains everywhere, above every allow rule', async () => {

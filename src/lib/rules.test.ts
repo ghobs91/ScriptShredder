@@ -23,6 +23,7 @@ const NO_CATEGORIES = {
   auth: false,
   challenges: false,
   cdn: false,
+  filecdn: false,
   maps: false,
   builders: false,
 };

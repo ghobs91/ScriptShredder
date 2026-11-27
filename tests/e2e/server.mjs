@@ -69,11 +69,23 @@ const companyPage = `<!doctype html>
   </body>
 </html>`;
 
+// A library CDN host, which ships allowed.
 const cdnPage = `<!doctype html>
 <html lang="en">
   <head><meta charset="utf-8" /><title>CDN libraries</title></head>
   <body>
-    <script src="https://jsdelivr.net:${TLS_PORT}/lib.js"></script>
+    <script src="https://cdnjs.cloudflare.com:${TLS_PORT}/lib.js"></script>
+    <script src="http://cdn.test:${PORT}/tracker.js"></script>
+  </body>
+</html>`;
+
+// The real ad-blocker-detection bundle that motivated splitting generic file
+// CDNs out of the shipped-on categories.
+const shieldPage = `<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Generic CDN</title></head>
+  <body>
+    <script src="https://jsdelivr.net:${TLS_PORT}/gh/ad-shield/e/index.js"></script>
     <script src="http://cdn.test:${PORT}/tracker.js"></script>
   </body>
 </html>`;
@@ -94,6 +106,7 @@ let lastPageUrl = null;
 let paymentsHits = 0;
 let libHits = 0;
 let wixHits = 0;
+let shieldHits = 0;
 
 function selectedHeaders(headers) {
   return {
@@ -163,6 +176,25 @@ const server = createServer((request, response) => {
   if (url.pathname === '/cdn-page') {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     response.end(cdnPage);
+    return;
+  }
+
+  if (url.pathname === '/shield-page') {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(shieldPage);
+    return;
+  }
+
+  if (url.pathname === '/shield-hits.json') {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ hits: shieldHits }));
+    return;
+  }
+
+  if (url.pathname === '/reset-shield-hits') {
+    shieldHits = 0;
+    response.writeHead(204);
+    response.end();
     return;
   }
 
@@ -284,6 +316,13 @@ createTlsServer(
     const url = new URL(request.url ?? '/', 'https://localhost');
 
     response.setHeader('cache-control', 'no-store');
+
+    if (url.pathname === '/gh/ad-shield/e/index.js') {
+      shieldHits += 1;
+      response.writeHead(200, { 'content-type': 'text/javascript' });
+      response.end('window.shieldLoaded = true;');
+      return;
+    }
 
     if (url.pathname === '/lib.js') {
       libHits += 1;

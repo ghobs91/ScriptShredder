@@ -17,6 +17,7 @@ const none = {
   auth: false,
   challenges: false,
   cdn: false,
+  filecdn: false,
   maps: false,
   builders: false,
 };
@@ -28,6 +29,7 @@ describe('allow categories', () => {
       'auth',
       'challenges',
       'cdn',
+      'filecdn',
       'maps',
       'builders',
     ]);
@@ -36,6 +38,7 @@ describe('allow categories', () => {
       auth: false,
       challenges: true,
       cdn: true,
+      filecdn: false,
       maps: true,
       builders: true,
     });
@@ -60,7 +63,7 @@ describe('allow categories', () => {
     );
     // Nothing from another category leaks in.
     expect(hosts).not.toContain('https://cdn.auth0.com/');
-    expect(hosts).not.toContain('https://jsdelivr.net/');
+    expect(hosts).not.toContain('https://cdnjs.cloudflare.com/');
   });
 
   it('allows exactly the auth hosts when that category is on', () => {
@@ -78,6 +81,7 @@ describe('allow categories', () => {
       auth: true,
       challenges: true,
       cdn: true,
+      filecdn: true,
       maps: true,
       builders: true,
     });
@@ -101,7 +105,11 @@ describe('allow categories', () => {
   });
 
   it('covers the previously hard-coded infrastructure hosts', () => {
-    const hosts = categoryHosts({ ...DEFAULT_CATEGORY_SETTINGS });
+    const hosts = categoryHosts({
+      ...DEFAULT_CATEGORY_SETTINGS,
+      cdn: true,
+      filecdn: true,
+    });
 
     expect(hosts).toEqual(
       [
@@ -111,18 +119,19 @@ describe('allow categories', () => {
         'https://www.google.com/recaptcha/',
         'https://www.gstatic.com/recaptcha/',
         'https://recaptcha.net/',
-        // Content CDNs.
-        'https://cloudfront.net/',
-        'https://jsdelivr.net/',
+        // Library CDNs.
         'https://cdnjs.cloudflare.com/',
-        'https://unpkg.com/',
-        'https://esm.sh/',
-        'https://cdn.skypack.dev/',
         'https://ajax.googleapis.com/',
         'https://code.jquery.com/',
         'https://stackpath.bootstrapcdn.com/',
         'https://cdn.tailwindcss.com/',
         'https://cdn.ampproject.org/',
+        // Generic file CDNs.
+        'https://cloudfront.net/',
+        'https://jsdelivr.net/',
+        'https://unpkg.com/',
+        'https://esm.sh/',
+        'https://cdn.skypack.dev/',
         // Maps.
         'https://maps.googleapis.com/',
         'https://maps.gstatic.com/',
@@ -132,6 +141,24 @@ describe('allow categories', () => {
         'https://static1.squarespace.com/',
       ].sort(),
     );
+  });
+
+  it('leaves generic file CDNs blocked on a fresh install', () => {
+    const hosts = categoryHosts({ ...DEFAULT_CATEGORY_SETTINGS });
+
+    expect(findCategory('filecdn').defaultEnabled).toBe(false);
+    for (const host of [
+      'https://jsdelivr.net/',
+      'https://cloudfront.net/',
+      'https://unpkg.com/',
+      'https://esm.sh/',
+      'https://cdn.skypack.dev/',
+    ]) {
+      expect(hosts).not.toContain(host);
+    }
+    // Library-only CDNs stay on, because they do not host arbitrary uploads.
+    expect(hosts).toContain('https://cdnjs.cloudflare.com/');
+    expect(hosts).toContain('https://code.jquery.com/');
   });
 
   it('merges user hosts with enabled categories and deduplicates', () => {

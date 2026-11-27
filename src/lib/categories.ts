@@ -19,6 +19,7 @@ export type AllowCategoryId =
   | 'auth'
   | 'challenges'
   | 'cdn'
+  | 'filecdn'
   | 'maps'
   | 'builders';
 
@@ -122,26 +123,16 @@ export const ALLOW_CATEGORIES: readonly AllowCategory[] = [
   },
   {
     id: 'cdn',
-    label: 'Content CDNs',
-    summary: 'Hosted libraries, fonts, and site assets',
+    label: 'Library CDNs',
+    summary: 'Hosted copies of common libraries',
     defaultEnabled: true,
     rationale:
-      'These serve site content rather than tracking, but they are generic CDNs: anything hosted on them is allowed too. Turn this off for strict blocking.',
+      'These serve published libraries (jQuery, Bootstrap, the AMP runtime) rather than arbitrary uploads. Blocking them leaves pages unstyled or half-working.',
     resourceTypes: ['script', 'sub_frame'],
     hosts: [
-      // Amazon CloudFront.
-      'https://cloudfront.net/',
-      // jsDelivr.
-      'https://jsdelivr.net/',
       // cdnjs.
       'https://cdnjs.cloudflare.com/',
-      // unpkg.
-      'https://unpkg.com/',
-      // esm.sh.
-      'https://esm.sh/',
-      // Skypack.
-      'https://cdn.skypack.dev/',
-      // Google-hosted libraries and Maps JS.
+      // Google-hosted libraries.
       'https://ajax.googleapis.com/',
       // jQuery CDN.
       'https://code.jquery.com/',
@@ -151,6 +142,27 @@ export const ALLOW_CATEGORIES: readonly AllowCategory[] = [
       'https://cdn.tailwindcss.com/',
       // AMP runtime.
       'https://cdn.ampproject.org/',
+    ],
+  },
+  {
+    id: 'filecdn',
+    label: 'Generic file CDNs',
+    summary: 'Any file from jsDelivr, unpkg, or CloudFront',
+    defaultEnabled: false,
+    rationale:
+      'These host arbitrary third-party files, including anti-adblock scripts, so allowing the host allows whatever is published there. They start off; turn this on if a site you use needs them, or allow one path under Always-allowed hosts instead.',
+    resourceTypes: ['script', 'sub_frame'],
+    hosts: [
+      // Amazon CloudFront distributions.
+      'https://cloudfront.net/',
+      // jsDelivr, including its GitHub mirror (`/gh/owner/repo@ref/file`).
+      'https://jsdelivr.net/',
+      // unpkg.
+      'https://unpkg.com/',
+      // esm.sh.
+      'https://esm.sh/',
+      // Skypack.
+      'https://cdn.skypack.dev/',
     ],
   },
   {

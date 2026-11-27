@@ -135,11 +135,14 @@ export function App() {
         <p className="lede">
           ScriptShredder blocks scripts that come from another site. Some
           widgets are third-party everywhere they appear, so blocking them
-          breaks the page. Captchas, content CDNs, maps, and site-builder
+          breaks the page. Captchas, library CDNs, maps, and site-builder
           assets are on already, because ordinary pages depend on them.
           Payment and sign-in widgets start off — allow them if you want
-          checkout and login to work on every site. Anything you leave off
-          stays blocked, and you can change this later in Settings.
+          checkout and login to work on every site. Generic file CDNs such as
+          jsDelivr and CloudFront also start off: they host arbitrary uploads,
+          so allowing them allows anti-adblock and tracking bundles too.
+          Anything you leave off stays blocked, and you can change this later
+          in Settings.
         </p>
       </section>
 

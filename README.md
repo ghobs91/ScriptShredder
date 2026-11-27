@@ -27,24 +27,27 @@ Most script blockers are all-or-nothing: run every script, or run none of them. 
 
 ## Allow categories everywhere
 
-Every category is a switch. The first run opens a setup page listing all six, and the same switches live in Settings under **Allow categories everywhere**, where **Run setup again** reopens the setup page.
+Every category is a switch. The first run opens a setup page listing all seven, and the same switches live in Settings under **Allow categories everywhere**, where **Run setup again** reopens the setup page.
 
 | Category | On by default | Hosts |
 | --- | --- | --- |
 | Payment widgets | No | `js.stripe.com`, `m.stripe.network`, `hooks.stripe.com`, `www.paypal.com/sdk/`, `www.paypalobjects.com`, `checkoutshopper-live.adyen.com`, `js.braintreegateway.com`, `js.squareup.com`, `js.squarecdn.com`, `web.squarecdn.com`, `x.klarnacdn.net`, `cdn-assets.affirm.com`, `static-na.payments-amazon.com`, `js.authorize.net`, `applepay.cdn-apple.com`, `pay.google.com/gp/p/js/` |
 | Sign-in providers | No | `cdn.auth0.com`, `alcdn.msauth.net`, `accounts.google.com/gsi/`, `appleid.cdn-apple.com` |
 | Captchas and bot challenges | Yes | `challenges.cloudflare.com`, `hcaptcha.com`, `www.google.com/recaptcha/`, `www.gstatic.com/recaptcha/`, `recaptcha.net` |
-| Content CDNs | Yes | `cloudfront.net`, `jsdelivr.net`, `cdnjs.cloudflare.com`, `unpkg.com`, `esm.sh`, `cdn.skypack.dev`, `ajax.googleapis.com`, `code.jquery.com`, `stackpath.bootstrapcdn.com`, `cdn.tailwindcss.com`, `cdn.ampproject.org` |
+| Library CDNs | Yes | `cdnjs.cloudflare.com`, `ajax.googleapis.com`, `code.jquery.com`, `stackpath.bootstrapcdn.com`, `cdn.tailwindcss.com`, `cdn.ampproject.org` |
+| Generic file CDNs | No | `cloudfront.net`, `jsdelivr.net`, `unpkg.com`, `esm.sh`, `cdn.skypack.dev` |
 | Maps | Yes | `maps.googleapis.com`, `maps.gstatic.com` |
 | Hosted site builders | Yes | `cdn.shopify.com`, `static1.squarespace.com` |
 
 Every entry covers `script` and third-party `sub_frame` requests, so both the widget script and its hosted frame load. Turning a category on adds exactly those hosts; turning it off removes them everywhere. Analytics, tag managers, ad networks, social SDKs, and identity domains stay blocked whether or not a category is on.
 
-The four enabled-on-first-run categories are the challenge and content plumbing whose absence breaks ordinary pages: a login form with a Turnstile or reCAPTCHA widget, a docs site loading a library from jsDelivr, a page with a Google Map, a Shopify storefront. Payment and sign-in widgets start off because they only appear at checkout or login, so a break there is easy to attribute and to fix by turning one switch on.
+The four enabled-on-first-run categories are the challenge and content plumbing whose absence breaks ordinary pages: a login form with a Turnstile or reCAPTCHA widget, a docs site loading jQuery from cdnjs, a page with a Google Map, a Shopify storefront. Payment and sign-in widgets start off because they only appear at checkout or login, so a break there is easy to attribute and to fix by turning one switch on.
+
+Generic file CDNs start off for the same reason, only in reverse: they host arbitrary third-party uploads, so allowing the host allows whatever is published there. jsDelivr serves any GitHub repository (`/gh/<owner>/<repo>@<ref>/…`), which is how anti-adblock bundles such as `cdn.jsdelivr.net/gh/ad-shield/e/index.js` reach pages; an extension that allowed the whole host would load the script that exists to defeat it. Library CDNs stay on because they serve published library builds rather than arbitrary uploads. If a specific site needs jsDelivr, either turn the category on or add one path under **Always-allowed hosts** (for example `https://cdn.jsdelivr.net/npm/`), which keeps `/gh/` blocked.
 
 An origin entry (host plus `/`) covers the host, its subdomains, and every path. A deeper path ending in `/` covers every script below that path on the exact host: `accounts.google.com/gsi/` keeps the Google sign-in button working while `accounts.google.com` itself and the rest of that host stay blocked, `pay.google.com/gp/p/js/` does the same for Google Pay, and `www.google.com/recaptcha/` allows reCAPTCHA without allowing every Google script. `appleid.cdn-apple.com` and `cdn.auth0.com` are dedicated script hosts, not the providers' whole identity domains.
 
-`cloudfront.net` and `jsdelivr.net` are generic CDNs, so a tracker hosted on them would also be allowed. They are included because they commonly serve site content and break pages when blocked; turn the **Content CDNs** category off if you prefer strict blocking.
+`cloudfront.net` matches any CloudFront distribution (`d111111abcdef8.cloudfront.net`), so it belongs with the generic file CDNs rather than the library CDNs — a site that loads its assets from CloudFront needs that category turned on.
 
 Deliberately excluded from every category: `googletagmanager.com`, `google-analytics.com`, `doubleclick.net`, `connect.facebook.net`, `static.cloudflareinsights.com`, `cdn.segment.com`, `cdn.mxpnl.com`, `static.hotjar.com`, `cdn.onesignal.com`, and similar advertising, analytics, session-replay, and push-notification hosts. Settings also holds your own extra always-allowed hosts, which are added on top of the enabled categories.
 
@@ -126,7 +129,7 @@ The e2e server maps `site.test`, `api.site.test`, `cdn.test`, `widget.test`, `sh
 10. Allowing a host everywhere lets it load on every site, and removing it blocks it everywhere again.
 11. A payment script stays blocked, and the payment server is never contacted, while the payment category is off.
 12. Turning on the payment category in Settings loads that script on two different sites and keeps it loading across reloads, while the page's other third-party script stays blocked and the sign-in hosts stay out of the rule set.
-13. On a fresh profile the shipped defaults allow the captcha, CDN, maps, and site-builder hosts and nothing else: a jsDelivr script really loads from the CDN host while the tracker beside it is blocked, and turning the content-CDN category off blocks it again on the next load.
+13. On a fresh profile the shipped defaults allow the captcha, library-CDN, maps, and site-builder hosts and nothing else: a cdnjs script really loads from the CDN host while the tracker beside it is blocked, and turning the library-CDN category off blocks it again on the next load.
 14. The setup page lists every category, saves a toggle, and makes the allowed script load afterwards.
 15. Removing a paused site blocks it again.
 16. Tracking parameters are removed from the initial navigation and from link clicks.
@@ -135,6 +138,7 @@ The e2e server maps `site.test`, `api.site.test`, `cdn.test`, `widget.test`, `sh
 19. `Sec-GPC` is sent and toggling Referer removal removes the header from third-party requests.
 20. A blocklisted company's script never reaches its server on any site, and stays blocked after that site is paused.
 21. Turning the blocked-companies tier off removes that rule and lets the script load again.
+22. An anti-adblock bundle at `cdn.jsdelivr.net/gh/ad-shield/e/index.js` never reaches its server on a fresh profile, and loads only after generic file CDNs are turned on.
 
 ## How it works
 
@@ -296,6 +300,7 @@ src/
     domain.ts            # URL -> registrable domain and URL/origin normalization
     blocklist.ts         # Blocked companies, their domains, tiers, and user allow-again list
     categories.ts        # "Allow everywhere" categories, their hosts, and which ship on
+                         #   (library CDNs on, generic file CDNs off)
     globalScripts.ts     # Always-allowed host matching and declarativeNetRequest filters
     pageScripts.ts       # Third-party classification and blocked-script filtering
     rules.ts             # DNR builder: blocking, pause, exceptions, headers, redirects
